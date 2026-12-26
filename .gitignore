@@ -1,0 +1,29 @@
+# Environment & secrets
+.env
+*.pem
+*firebase-adminsdk*.json
+service-account*.json
+
+# Python
+venv/
+__pycache__/
+*.py[cod]
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+db.sqlite3
+
+# Media & collected static
+backend/media/
+backend/staticfiles/
+
+# Node (frontend build tool — built output backend/frontend_dist/ IS kept for zero-Node hosting)
+frontend/node_modules/
+frontend/.vite/
+frontend/dev-dist/
+
+# Logs / OS / IDE
+*.log
+.DS_Store
+.vscode/
+.idea/

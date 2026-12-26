@@ -1,0 +1,10 @@
+from django.apps import AppConfig
+
+
+class RoutineConfig(AppConfig):
+    default_auto_field = "django.db.models.BigAutoField"
+    name = "apps.routine"
+    verbose_name = "Routine"
+
+    def ready(self):
+        from . import undo  # noqa: F401

@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Daily backup script for the Azure Ubuntu VM (copies SQLite DB + media folder).
+# Install in crontab: 0 3 * * * /srv/ce25-routine/deploy/backup.sh
+set -euo pipefail
+
+APP_DIR="/srv/ce25-routine"
+BACKUP_DIR="/srv/ce25-backups"
+KEEP_DAYS=14
+STAMP="$(date -u +%Y%m%d_%H%M%S)"
+TMP_DB="$(mktemp --suffix=.sqlite3)"
+
+mkdir -p "$BACKUP_DIR"
+trap 'rm -f "$TMP_DB"' EXIT
+
+# Safe online SQLite backup
+"$APP_DIR/venv/bin/python" - <<PY
+import sqlite3
+src = sqlite3.connect("$APP_DIR/db.sqlite3", timeout=15)
+dst = sqlite3.connect("$TMP_DB")
+src.backup(dst, pages=100)
+dst.close()
+src.close()
+PY
+
+tar -czf "$BACKUP_DIR/ce25-backup-${STAMP}.tar.gz" \
+  -C "$(dirname "$TMP_DB")" "$(basename "$TMP_DB")" \
+  -C "$APP_DIR/backend" media \
+  -C "$APP_DIR" .env
+
+find "$BACKUP_DIR" -name "ce25-backup-*.tar.gz" -mtime +"$KEEP_DAYS" -delete
+echo "Backup saved: $BACKUP_DIR/ce25-backup-${STAMP}.tar.gz"

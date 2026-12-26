@@ -1,0 +1,24 @@
+"""
+Sample WSGI file for PythonAnywhere (Web -> WSGI configuration file).
+Replace <USERNAME> with your PythonAnywhere username.
+"""
+import os
+import sys
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+PROJECT_ROOT = Path("/home/<USERNAME>/civil-routine")
+BACKEND_DIR = PROJECT_ROOT / "backend"
+
+load_dotenv(PROJECT_ROOT / ".env")
+
+for path in (str(PROJECT_ROOT), str(BACKEND_DIR)):
+    if path not in sys.path:
+        sys.path.insert(0, path)
+
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
+
+from django.core.wsgi import get_wsgi_application
+
+application = get_wsgi_application()
