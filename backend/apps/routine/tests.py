@@ -401,14 +401,34 @@ class MagicLoginLinkTests(TestCase):
             403,
         )
 
-        # Admin generates link #1, token is hashed in DB (raw token never stored)
+        # Admin generates link #1 with default 5-min expiry, token is hashed in DB (raw token never stored)
         self.admin_client.force_login(self.superuser)
         gen1 = self.admin_client.post(f"/api/v1/admin/cr-users/{self.cr.id}/magic-link/")
         self.assertEqual(gen1.status_code, 201)
         token1 = gen1.data["path"].rsplit("/", 1)[-1]
         self.assertEqual(gen1.data["expires_in_seconds"], 300)
+        self.assertEqual(gen1.data["ttl_minutes"], 5)
         self.assertFalse(MagicLoginLink.objects.filter(token_hash=token1).exists())
         self.assertEqual(MagicLoginLink.objects.filter(user=self.cr).count(), 1)
+
+        # Custom expiry validation: 1..1440 allowed, out-of-range/invalid rejected
+        for bad_ttl in (0, -5, 1441, "abc", True):
+            bad = self.admin_client.post(
+                f"/api/v1/admin/cr-users/{self.cr.id}/magic-link/",
+                {"expires_in_minutes": bad_ttl},
+                format="json",
+            )
+            self.assertEqual(bad.status_code, 400, f"Expected 400 for ttl={bad_ttl!r}")
+
+        gen_24h = self.admin_client.post(
+            f"/api/v1/admin/cr-users/{self.cr.id}/magic-link/",
+            {"expires_in_minutes": 1440},
+            format="json",
+        )
+        self.assertEqual(gen_24h.status_code, 201)
+        self.assertEqual(gen_24h.data["expires_in_seconds"], 86400)
+        self.assertEqual(gen_24h.data["ttl_minutes"], 1440)
+        self.assertIn("24 hours", gen_24h.data["detail"])
 
         # CR users list exposes active_link_expires_at
         listing = self.admin_client.get("/api/v1/admin/cr-users/").data
@@ -498,3 +518,29 @@ class MagicLoginLinkTests(TestCase):
             APIClient().post("/api/v1/auth/magic-login/", {"token": token5}, format="json").status_code,
             410,
         )
+
+    def test_delete_cr_account_keeps_content_and_invalidates_session(self):
+        from apps.accounts.models import MagicLoginLink
+
+        # CR creates a course and has an active session + pending magic link
+        self.cr_old_client.force_login(self.cr)
+        c = self.cr_old_client.post("/api/v1/courses/", {"code": "DEL 101", "course_type": "theory"}, format="json")
+        self.assertEqual(c.status_code, 201)
+
+        # Non-superuser cannot delete a CR account
+        self.assertEqual(self.cr_old_client.delete(f"/api/v1/admin/cr-users/{self.cr.id}/").status_code, 403)
+
+        self.admin_client.force_login(self.superuser)
+        self.admin_client.post(f"/api/v1/admin/cr-users/{self.cr.id}/magic-link/")
+        # Superuser cannot delete a superuser account through this endpoint
+        self.assertEqual(self.admin_client.delete(f"/api/v1/admin/cr-users/{self.superuser.id}/").status_code, 404)
+
+        deleted = self.admin_client.delete(f"/api/v1/admin/cr-users/{self.cr.id}/")
+        self.assertEqual(deleted.status_code, 200)
+        self.assertFalse(User.objects.filter(pk=self.cr.id).exists())
+        self.assertFalse(MagicLoginLink.objects.filter(user_id=self.cr.id).exists())
+        # Old CR session is immediately invalidated
+        self.assertFalse(self.cr_old_client.get("/api/v1/auth/me/").data["authenticated"])
+        # Created course stays intact with created_by=None
+        course = Course.objects.get(code="DEL 101")
+        self.assertIsNone(course.created_by)

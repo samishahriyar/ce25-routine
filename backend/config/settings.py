@@ -204,6 +204,7 @@ PUSH_MAX_REG_PER_WINDOW = int(os.getenv("PUSH_MAX_REG_PER_WINDOW", "20"))
 PUSH_WINDOW_MINUTES = int(os.getenv("PUSH_WINDOW_MINUTES", "10"))
 
 # Firebase configuration (service account path MUST be outside repo/static/media)
+SITE_URL = os.getenv("SITE_URL", "").strip().rstrip("/")
 FIREBASE_CREDENTIALS_PATH = os.getenv("FIREBASE_CREDENTIALS_PATH", "").strip()
 FIREBASE_PROJECT_ID = os.getenv("FIREBASE_PROJECT_ID", "").strip()
 FIREBASE_WEB_CONFIG = {

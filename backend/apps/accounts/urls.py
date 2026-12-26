@@ -1,6 +1,7 @@
 from django.urls import path
 
 from .views import (
+    CRUserDetailView,
     CRUserListView,
     CRUserMagicLinkView,
     CRUserToggleActiveView,
@@ -20,6 +21,7 @@ urlpatterns = [
     path("auth/logout/", LogoutView.as_view(), name="auth-logout"),
     path("auth/change-password/", ChangePasswordView.as_view(), name="auth-change-password"),
     path("admin/cr-users/", CRUserListView.as_view(), name="admin-cr-users"),
+    path("admin/cr-users/<int:pk>/", CRUserDetailView.as_view(), name="admin-cr-detail"),
     path("admin/cr-users/<int:pk>/magic-link/", CRUserMagicLinkView.as_view(), name="admin-cr-magic-link"),
     path("admin/cr-users/<int:pk>/toggle-active/", CRUserToggleActiveView.as_view(), name="admin-cr-toggle"),
 ]

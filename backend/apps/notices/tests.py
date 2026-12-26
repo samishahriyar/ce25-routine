@@ -192,3 +192,47 @@ class NoticesCTAndPushTests(TestCase):
             )
             self.assertEqual(d.status_code, 200)
             self.assertFalse(PushDevice.objects.get(token=token).active)
+
+    def test_firebase_webpush_encoding_and_credentials_path_guard(self):
+        import json
+        import tempfile
+        from pathlib import Path
+        from django.conf import settings
+        from django.test import override_settings
+        from firebase_admin import _messaging_encoder
+        from apps.push.services import _validate_credentials_path, send_notice_push
+
+        notice = Notice.objects.create(title="Exam Notice", body="Bring calculator", created_by=self.cr, updated_by=self.cr)
+        notice.target_sections.add(self.sec_a)
+
+        # Verify real firebase-admin MessageEncoder accepts our payload on HTTP (omits fcm_options.link)
+        # AND on HTTPS (includes absolute https://.../notices/<id> link)
+        captured = []
+
+        def fake_send(msg, app=None):
+            encoded = json.loads(json.dumps(msg, cls=_messaging_encoder.MessageEncoder))
+            captured.append(encoded)
+            return "projects/test/messages/1"
+
+        with (
+            patch("apps.push.services.get_firebase_app", return_value=object()),
+            patch("firebase_admin.messaging.send", side_effect=fake_send),
+        ):
+            with override_settings(SITE_URL=""):
+                send_notice_push(notice, site_url="http://127.0.0.1:8000/")
+                self.assertNotIn("fcm_options", captured[-1].get("webpush", {}))
+                self.assertEqual(captured[-1]["data"]["url"], f"/notices/{notice.id}")
+
+                send_notice_push(notice, site_url="https://ce25.example.com/")
+                self.assertEqual(
+                    captured[-1]["webpush"]["fcm_options"]["link"],
+                    f"https://ce25.example.com/notices/{notice.id}",
+                )
+
+        # Verify credentials JSON inside MEDIA_ROOT is strictly rejected (not swallowed!)
+        media_root = Path(settings.MEDIA_ROOT)
+        media_root.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=media_root, suffix=".json") as tmp:
+            with self.assertRaises(PushSendError) as ctx:
+                _validate_credentials_path(tmp.name)
+            self.assertEqual(ctx.exception.code, "insecure_credentials_path")

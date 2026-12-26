@@ -1,0 +1,6 @@
+import{c as i,d as r,a as c,n as d,b as e,t as n,C as m,f as b}from"./index-W4WrzD0h.js";/**
+ * @license lucide-vue-next v0.460.0 - ISC
+ *
+ * This source code is licensed under the ISC license.
+ * See the LICENSE file in the root directory of this source tree.
+ */const k=i("PlusIcon",[["path",{d:"M5 12h14",key:"1ays0h"}],["path",{d:"M12 5v14",key:"s699le"}]]),f=["aria-label"],u={class:"modal-panel",style:{"max-width":"440px"}},h={class:"modal-header"},p={style:{margin:"0 0 16px"}},y={class:"row-wrap",style:{"justify-content":"flex-end"}},v=r({__name:"ConfirmDialog",props:{title:{},message:{},confirmLabel:{},danger:{type:Boolean}},emits:["confirm","cancel"],setup(a,{emit:l}){const s=l;return(g,t)=>(b(),c("div",{class:"modal-backdrop",role:"alertdialog","aria-modal":"true","aria-label":a.title,onClick:t[2]||(t[2]=d(o=>s("cancel"),["self"]))},[e("div",u,[e("div",h,[e("h3",null,n(a.title),1)]),e("p",p,n(a.message),1),e("div",y,[e("button",{type:"button",class:"sheet-btn",onClick:t[0]||(t[0]=o=>s("cancel"))},"Cancel"),e("button",{type:"button",class:m(["sheet-btn",a.danger?"sheet-btn-danger":"sheet-btn-primary"]),onClick:t[1]||(t[1]=o=>s("confirm"))},n(a.confirmLabel||"Confirm"),3)])])],8,f))}});export{k as P,v as _};

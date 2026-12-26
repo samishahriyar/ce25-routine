@@ -1,17 +1,29 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
-import { Check, Copy, Download, Link2, Plus, Power, RefreshCw, X } from 'lucide-vue-next'
+import { Check, Copy, Download, Link2, Plus, Power, RefreshCw, Trash2, X } from 'lucide-vue-next'
 import { apiFetch } from '@/api/client'
 import type { SectionCode, UserInfo } from '@/types'
 import { appState, showToast, syncAllForViewingSection } from '@/stores/app'
+import ConfirmDialog from '@/components/ConfirmDialog.vue'
 
 interface MagicLinkPayload {
   username: string
   path: string
   expires_at: string
   expires_in_seconds: number
+  ttl_minutes?: number
   detail: string
 }
+
+const EXPIRY_PRESETS = [
+  { label: '5 min', minutes: 5 },
+  { label: '15 min', minutes: 15 },
+  { label: '30 min', minutes: 30 },
+  { label: '1 hr', minutes: 60 },
+  { label: '6 hr', minutes: 360 },
+  { label: '12 hr', minutes: 720 },
+  { label: '24 hr', minutes: 1440 },
+]
 
 const termStartDate = ref('')
 const crUsers = ref<UserInfo[]>([])
@@ -19,11 +31,12 @@ const error = ref('')
 const nowMs = ref(Date.now())
 let timerId: number | null = null
 
-// Temporary 5-minute login link modal
+// Temporary login link modal (configurable expiry: 1 min – 24 hrs)
 const linkModalOpen = ref(false)
 const linkTarget = ref<UserInfo | null>(null)
 const linkUrl = ref('')
 const linkExpiresAt = ref<string | null>(null)
+const linkTtlMinutes = ref<number>(5)
 const linkBusy = ref(false)
 const linkError = ref('')
 const linkCopied = ref(false)
@@ -33,8 +46,13 @@ const createModalOpen = ref(false)
 const newUsername = ref('')
 const newSection = ref<SectionCode>('A')
 const newSubsection = ref<number>(1)
+const newLinkTtlMinutes = ref<number>(5)
 const createError = ref('')
 const createBusy = ref(false)
+
+// Delete CR confirmation
+const deleteTarget = ref<UserInfo | null>(null)
+const deleteBusy = ref(false)
 
 async function loadAdmin() {
   if (!appState.user?.is_superuser) return
@@ -68,6 +86,7 @@ function openCreateModal() {
   newUsername.value = ''
   newSection.value = 'A'
   newSubsection.value = 1
+  newLinkTtlMinutes.value = linkTtlMinutes.value
   createError.value = ''
   createModalOpen.value = true
 }
@@ -76,6 +95,7 @@ function showLinkModal(user: UserInfo, magicLink: MagicLinkPayload) {
   linkTarget.value = user
   linkUrl.value = `${window.location.origin}${magicLink.path}`
   linkExpiresAt.value = magicLink.expires_at
+  if (magicLink.ttl_minutes) linkTtlMinutes.value = magicLink.ttl_minutes
   linkError.value = ''
   linkCopied.value = false
   linkBusy.value = false
@@ -83,8 +103,30 @@ function showLinkModal(user: UserInfo, magicLink: MagicLinkPayload) {
   linkModalOpen.value = true
 }
 
+function openLinkModal(u: UserInfo) {
+  linkTarget.value = u
+  linkUrl.value = ''
+  linkExpiresAt.value = null
+  linkError.value = ''
+  linkCopied.value = false
+  linkBusy.value = false
+  linkModalOpen.value = true
+}
+
+function validateTtl(minutes: number): string | null {
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
+    return 'Expiry time must be a whole number between 1 and 1440 minutes (24 hours).'
+  }
+  return null
+}
+
 async function submitCreateCr() {
   createError.value = ''
+  const ttlErr = validateTtl(Number(newLinkTtlMinutes.value))
+  if (ttlErr) {
+    createError.value = ttlErr
+    return
+  }
   createBusy.value = true
   try {
     const res = await apiFetch<UserInfo & { magic_link?: MagicLinkPayload }>('/admin/cr-users/', {
@@ -93,6 +135,7 @@ async function submitCreateCr() {
         username: newUsername.value.trim(),
         section_code: newSection.value,
         subsection: newSubsection.value,
+        expires_in_minutes: Number(newLinkTtlMinutes.value),
       },
     })
     const created = res.data
@@ -119,26 +162,63 @@ async function toggleActive(u: UserInfo) {
   }
 }
 
+async function confirmDeleteCr() {
+  if (!deleteTarget.value || deleteBusy.value) return
+  const target = deleteTarget.value
+  error.value = ''
+  deleteBusy.value = true
+  try {
+    const res = await apiFetch<{ detail: string }>(`/admin/cr-users/${target.id}/`, {
+      method: 'DELETE',
+    })
+    if (linkTarget.value?.id === target.id) {
+      linkModalOpen.value = false
+      linkTarget.value = null
+      linkUrl.value = ''
+      linkExpiresAt.value = null
+    }
+    deleteTarget.value = null
+    showToast(res.data?.detail || `Deleted ${target.username}.`, 'success')
+    await loadAdmin()
+  } catch (err: any) {
+    deleteTarget.value = null
+    error.value = err?.message || 'Could not delete CR account.'
+  } finally {
+    deleteBusy.value = false
+  }
+}
+
 function formatRemaining(expiresAt: string | null | undefined): string {
   if (!expiresAt) return ''
   const secs = Math.floor((new Date(expiresAt).getTime() - nowMs.value) / 1000)
   if (secs <= 0) return ''
-  const m = Math.floor(secs / 60)
+  const h = Math.floor(secs / 3600)
+  const m = Math.floor((secs % 3600) / 60)
   const s = secs % 60
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+  }
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
 async function generateMagicLink(u: UserInfo) {
+  linkError.value = ''
+  const ttl = Number(linkTtlMinutes.value)
+  const ttlErr = validateTtl(ttl)
+  if (ttlErr) {
+    linkError.value = ttlErr
+    return
+  }
   linkTarget.value = u
   linkUrl.value = ''
   linkExpiresAt.value = null
-  linkError.value = ''
   linkCopied.value = false
   linkBusy.value = true
   linkModalOpen.value = true
   try {
     const res = await apiFetch<MagicLinkPayload>(`/admin/cr-users/${u.id}/magic-link/`, {
       method: 'POST',
+      body: { expires_in_minutes: ttl },
     })
     if (res.data) {
       showLinkModal(u, res.data)
@@ -249,7 +329,7 @@ onUnmounted(() => {
         <div>
           <h2 style="margin: 0; font-size: 16px">CR Accounts</h2>
           <p class="muted" style="margin: 2px 0 0; font-size: 12.5px">
-            Generate a 5-minute temporary login link so each CR can sign in and set their own username and password. Passwords are stored as one-way salted hashes (<code>pbkdf2_sha256</code>) and cannot be viewed or decrypted.
+            Generate a temporary login link (1 minute to 24 hours) so each CR can sign in and set their own username and password. Passwords are stored as one-way salted hashes (<code>pbkdf2_sha256</code>) and cannot be viewed or decrypted.
           </p>
         </div>
         <button type="button" class="sheet-btn sheet-btn-primary sheet-btn-sm" @click="openCreateModal">
@@ -275,8 +355,8 @@ onUnmounted(() => {
               type="button"
               class="sheet-btn sheet-btn-sm"
               :disabled="!u.is_active"
-              :title="u.is_active ? 'Generate a 5-minute temporary login link' : 'Activate account first'"
-              @click="generateMagicLink(u)"
+              :title="u.is_active ? 'Generate a temporary login link (up to 24 hours)' : 'Activate account first'"
+              @click="openLinkModal(u)"
             >
               <Link2 :size="14" /> Login Link
             </button>
@@ -291,12 +371,20 @@ onUnmounted(() => {
             <button type="button" class="sheet-btn sheet-btn-sm" :class="u.is_active ? 'sheet-btn-danger' : 'sheet-btn-success'" @click="toggleActive(u)">
               <Power :size="14" /> {{ u.is_active ? 'Deactivate' : 'Activate' }}
             </button>
+            <button
+              type="button"
+              class="sheet-btn sheet-btn-sm sheet-btn-danger"
+              title="Permanently delete this CR account and credentials"
+              @click="deleteTarget = u"
+            >
+              <Trash2 :size="14" /> Delete
+            </button>
           </div>
         </div>
       </div>
     </div>
 
-    <!-- Temporary 5-minute Login Link Modal -->
+    <!-- Temporary Login Link Modal (configurable 1 min – 24 hrs) -->
     <div v-if="linkModalOpen && linkTarget" class="modal-backdrop" role="dialog" aria-modal="true" @click.self="linkModalOpen = false">
       <div class="modal-panel" style="max-width: 520px">
         <div class="modal-header">
@@ -305,7 +393,37 @@ onUnmounted(() => {
         </div>
 
         <div v-if="linkError" class="banner banner-error" role="alert">{{ linkError }}</div>
-        <div v-else-if="linkBusy" class="muted" style="padding: 8px 0">Generating 5-minute login link...</div>
+
+        <div class="field-group">
+          <label class="field-label" for="magic-link-ttl">Link Expiry (1 min – 24 hrs)</label>
+          <div class="row-wrap" style="gap: 6px; margin-bottom: 6px">
+            <button
+              v-for="p in EXPIRY_PRESETS"
+              :key="p.minutes"
+              type="button"
+              class="sheet-btn sheet-btn-sm"
+              :class="{ 'sheet-btn-primary': Number(linkTtlMinutes) === p.minutes }"
+              @click="linkTtlMinutes = p.minutes"
+            >
+              {{ p.label }}
+            </button>
+          </div>
+          <div class="row-wrap" style="gap: 8px">
+            <input
+              id="magic-link-ttl"
+              v-model.number="linkTtlMinutes"
+              type="number"
+              min="1"
+              max="1440"
+              step="1"
+              class="sheet-input"
+              style="max-width: 140px"
+            />
+            <span class="muted" style="font-size: 13px">minutes (max 1440 = 24 hours)</span>
+          </div>
+        </div>
+
+        <div v-if="linkBusy" class="muted" style="padding: 8px 0">Generating login link...</div>
         <template v-else-if="linkUrl">
           <div class="banner banner-accent" style="margin-bottom: 10px">
             <span v-if="formatRemaining(linkExpiresAt)">
@@ -354,17 +472,18 @@ onUnmounted(() => {
           <button
             type="button"
             class="sheet-btn sheet-btn-sm"
+            :class="{ 'sheet-btn-primary': !linkUrl }"
             :disabled="linkBusy || !linkTarget.is_active"
             @click="generateMagicLink(linkTarget)"
           >
-            <RefreshCw :size="14" /> Generate New Link
+            <RefreshCw :size="14" /> {{ linkUrl ? 'Generate New Link' : 'Generate Link' }}
           </button>
           <button type="button" class="sheet-btn" @click="linkModalOpen = false">Done</button>
         </div>
       </div>
     </div>
 
-    <!-- Add CR Modal (creates slot + immediately generates 5-min login link; no password set by admin) -->
+    <!-- Add CR Modal (creates slot + immediately generates login link; no password set by admin) -->
     <div v-if="createModalOpen" class="modal-backdrop" role="dialog" aria-modal="true" @click.self="createModalOpen = false">
       <form class="modal-panel" style="max-width: 460px" @submit.prevent="submitCreateCr">
         <div class="modal-header">
@@ -372,7 +491,7 @@ onUnmounted(() => {
           <button type="button" class="sheet-btn sheet-btn-sm" aria-label="Close" @click="createModalOpen = false"><X :size="16" /></button>
         </div>
         <p class="muted" style="margin: 0 0 12px; font-size: 13px">
-          No password is set here. Right after creating the slot, a 5-minute login link is generated so the CR sets their own private username and password.
+          No password is set here. Right after creating the slot, a temporary login link is generated so the CR sets their own private username and password.
         </p>
         <div v-if="createError" class="banner banner-error" role="alert">{{ createError }}</div>
         <div class="row-wrap">
@@ -396,6 +515,32 @@ onUnmounted(() => {
           <label class="field-label" for="new-cr-user">Initial Username / Label</label>
           <input id="new-cr-user" v-model="newUsername" class="sheet-input" placeholder="e.g. cr_a1" autocomplete="off" required />
         </div>
+        <div class="field-group">
+          <label class="field-label" for="new-cr-ttl">Onboarding Link Expiry (minutes, 1 – 1440)</label>
+          <div class="row-wrap" style="gap: 6px; margin-bottom: 6px">
+            <button
+              v-for="p in EXPIRY_PRESETS"
+              :key="`new-${p.minutes}`"
+              type="button"
+              class="sheet-btn sheet-btn-sm"
+              :class="{ 'sheet-btn-primary': Number(newLinkTtlMinutes) === p.minutes }"
+              @click="newLinkTtlMinutes = p.minutes"
+            >
+              {{ p.label }}
+            </button>
+          </div>
+          <input
+            id="new-cr-ttl"
+            v-model.number="newLinkTtlMinutes"
+            type="number"
+            min="1"
+            max="1440"
+            step="1"
+            class="sheet-input"
+            style="max-width: 160px"
+            required
+          />
+        </div>
         <div class="row-wrap" style="justify-content: flex-end">
           <button type="button" class="sheet-btn" @click="createModalOpen = false">Cancel</button>
           <button type="submit" class="sheet-btn sheet-btn-primary" :disabled="createBusy">
@@ -404,6 +549,16 @@ onUnmounted(() => {
         </div>
       </form>
     </div>
+    <!-- Delete CR confirmation dialog -->
+    <ConfirmDialog
+      v-if="deleteTarget"
+      :title="`Delete CR Account — ${deleteTarget.username}`"
+      :message="`Permanently delete '${deleteTarget.username}'${deleteTarget.subsection_label ? ` (${deleteTarget.subsection_label})` : ''} and its password & temporary links? Existing routines, CTs, notices, and activity logs will be kept, and this CR will be signed out immediately.`"
+      confirm-label="Delete CR"
+      :danger="true"
+      @confirm="confirmDeleteCr"
+      @cancel="deleteTarget = null"
+    />
   </div>
 </template>
 

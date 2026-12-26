@@ -45,17 +45,18 @@ def _validate_credentials_path(cred_path: str) -> Path:
             code="firebase_not_configured",
             http_status=503,
         )
-    # Warn/block if accidentally placed inside served folders
+    # Block if accidentally placed inside served folders
     for forbidden in (settings.STATIC_ROOT, settings.MEDIA_ROOT, settings.FRONTEND_DIST_DIR):
         try:
-            if Path(forbidden).resolve() in path.parents:
-                raise PushSendError(
-                    "Firebase service account file must not be placed inside static, media, or frontend_dist folders.",
-                    code="insecure_credentials_path",
-                    http_status=503,
-                )
-        except Exception:
-            pass
+            forbidden_resolved = Path(forbidden).resolve()
+        except (OSError, ValueError):
+            continue
+        if path == forbidden_resolved or forbidden_resolved in path.parents:
+            raise PushSendError(
+                "Firebase service account file must not be placed inside static, media, or frontend_dist folders.",
+                code="insecure_credentials_path",
+                http_status=503,
+            )
     return path
 
 
@@ -133,7 +134,15 @@ def unsubscribe_token_from_all(token: str):
         pass
 
 
-def send_notice_push(notice) -> dict:
+def build_notice_https_link(notice_id: int, site_url: str = "") -> str | None:
+    """FCM HTTP v1 requires WebpushFCMOptions.link to be an absolute https:// URL."""
+    base = (settings.SITE_URL or site_url or "").strip().rstrip("/")
+    if base.startswith("https://"):
+        return f"{base}/notices/{notice_id}"
+    return None
+
+
+def send_notice_push(notice, site_url: str = "") -> dict:
     """Send a single data-only FCM webpush message using a topic condition (no duplicates)."""
     sections = sorted(s.code for s in notice.target_sections.all())
     if not sections:
@@ -148,6 +157,11 @@ def send_notice_push(notice) -> dict:
         body_preview = body_preview[:157].rstrip() + "..."
     sec_label = ", ".join(sections)
 
+    https_link = build_notice_https_link(notice.id, site_url=site_url)
+    webpush_kwargs = {"headers": {"Urgency": "high", "TTL": "86400"}}
+    if https_link:
+        webpush_kwargs["fcm_options"] = messaging.WebpushFCMOptions(link=https_link)
+
     # Data payload only so our single SW handles display in background and avoids double notifications
     # in foreground tabs (foreground shows in-app banner + refreshes IndexedDB instead).
     message = messaging.Message(
@@ -160,10 +174,7 @@ def send_notice_push(notice) -> dict:
             "sections": sec_label,
             "tag": f"ce25-notice-{notice.id}",
         },
-        webpush=messaging.WebpushConfig(
-            headers={"Urgency": "high", "TTL": "86400"},
-            fcm_options=messaging.WebpushFCMOptions(link=f"/notices/{notice.id}"),
-        ),
+        webpush=messaging.WebpushConfig(**webpush_kwargs),
     )
 
     try:

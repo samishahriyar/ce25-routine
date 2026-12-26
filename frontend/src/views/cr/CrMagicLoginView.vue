@@ -59,7 +59,7 @@ onMounted(async () => {
           <h1 style="margin: 0; font-size: 18px">Signing you in...</h1>
         </div>
         <p class="muted" style="margin: 10px 0 0; font-size: 13.5px">
-          Verifying your 5-minute access link.
+          Verifying your temporary access link.
         </p>
       </template>
 

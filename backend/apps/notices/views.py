@@ -352,7 +352,7 @@ class NoticeNotifyView(APIView):
 
         notice = Notice.objects.prefetch_related("target_sections").get(pk=pk)
         try:
-            result = send_notice_push(notice)
+            result = send_notice_push(notice, site_url=request.build_absolute_uri("/"))
             now = timezone.now()
             notice.last_notified_at = now
             notice.last_notified_by = request.user

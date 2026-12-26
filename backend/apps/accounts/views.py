@@ -26,18 +26,45 @@ from apps.core.utils import (
 from .models import MagicLoginLink, User, hash_magic_token
 from .serializers import ChangePasswordSerializer, LoginSerializer, UserSerializer
 
-MAGIC_LOGIN_TTL_MINUTES = 5
+MAGIC_LOGIN_DEFAULT_TTL_MINUTES = 5
+MAGIC_LOGIN_MIN_TTL_MINUTES = 1
+MAGIC_LOGIN_MAX_TTL_MINUTES = 24 * 60  # 24 hours
 MAGIC_RESET_WINDOW_MINUTES = 30
 MAGIC_RESET_UID_KEY = "magic_cred_reset_uid"
 MAGIC_RESET_AT_KEY = "magic_cred_reset_at"
 
 
-def _create_magic_login_link(target: User, created_by: User) -> dict:
-    """Create a 5-minute single-use login link (storing only its SHA-256 hash) and revoke prior unused ones."""
+def _parse_magic_ttl_minutes(raw) -> int:
+    if raw is None or raw == "":
+        return MAGIC_LOGIN_DEFAULT_TTL_MINUTES
+    if isinstance(raw, bool):
+        raise ValueError("Expiry time must be a whole number of minutes (1 to 1440).")
+    try:
+        minutes = int(str(raw).strip())
+    except (TypeError, ValueError):
+        raise ValueError("Expiry time must be a whole number of minutes (1 to 1440).")
+    if minutes < MAGIC_LOGIN_MIN_TTL_MINUTES or minutes > MAGIC_LOGIN_MAX_TTL_MINUTES:
+        raise ValueError("Expiry time must be between 1 minute and 24 hours (1440 minutes).")
+    return minutes
+
+
+def _format_ttl_label(minutes: int) -> str:
+    if minutes % 60 == 0:
+        hours = minutes // 60
+        return "1 hour" if hours == 1 else f"{hours} hours"
+    if minutes > 60:
+        hours, rem = divmod(minutes, 60)
+        return f"{hours} hr {rem} min"
+    return "1 minute" if minutes == 1 else f"{minutes} minutes"
+
+
+def _create_magic_login_link(target: User, created_by: User, ttl_minutes: int = MAGIC_LOGIN_DEFAULT_TTL_MINUTES) -> dict:
+    """Create a single-use login link (storing only its SHA-256 hash) and revoke prior unused ones."""
     now = timezone.now()
-    expires_at = now + timedelta(minutes=MAGIC_LOGIN_TTL_MINUTES)
+    expires_at = now + timedelta(minutes=ttl_minutes)
     raw_token = secrets.token_urlsafe(32)
     token_hash = hash_magic_token(raw_token)
+    ttl_label = _format_ttl_label(ttl_minutes)
 
     with transaction.atomic():
         MagicLoginLink.objects.filter(
@@ -56,14 +83,15 @@ def _create_magic_login_link(target: User, created_by: User) -> dict:
         action="create",
         model_name="MagicLoginLink",
         object_id=link.id,
-        summary=f"Generated {MAGIC_LOGIN_TTL_MINUTES}-minute login link for {target.username}",
+        summary=f"Generated {ttl_label} login link for {target.username}",
     )
     return {
         "username": target.username,
         "path": f"/cr/access/{raw_token}",
         "expires_at": expires_at.isoformat(),
-        "expires_in_seconds": MAGIC_LOGIN_TTL_MINUTES * 60,
-        "detail": f"Share this link privately. It works once and expires in {MAGIC_LOGIN_TTL_MINUTES} minutes.",
+        "expires_in_seconds": ttl_minutes * 60,
+        "ttl_minutes": ttl_minutes,
+        "detail": f"Share this link privately. It works once and expires in {ttl_label}.",
     }
 
 
@@ -195,7 +223,7 @@ class MagicLoginRedeemView(APIView):
                 )
             if link.expires_at <= now:
                 return Response(
-                    {"detail": "This login link has expired (5-minute limit). Ask the admin for a new one.", "code": "link_expired"},
+                    {"detail": "This login link has expired. Ask the admin for a new one.", "code": "link_expired"},
                     status=status.HTTP_410_GONE,
                 )
             if link.user.is_superuser or not link.user.is_active:
@@ -350,6 +378,10 @@ class CRUserListView(APIView):
         if section_code and not section:
             return Response({"detail": "Invalid section code (use A, B, or C)."}, status=status.HTTP_400_BAD_REQUEST)
         sub_int = int(subsection) if subsection in (1, 2, "1", "2") else None
+        try:
+            ttl_minutes = _parse_magic_ttl_minutes(request.data.get("expires_in_minutes"))
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
         user = User(username=username, section=section, subsection=sub_int, must_change_password=False, is_active=True)
         # Never accept or store a password chosen by the superuser; CR sets their own hashed password via link.
@@ -362,7 +394,7 @@ class CRUserListView(APIView):
             object_id=user.id,
             summary=f"Created CR account {user.username} (pending link setup)",
         )
-        magic_link = _create_magic_login_link(user, request.user)
+        magic_link = _create_magic_login_link(user, request.user, ttl_minutes=ttl_minutes)
         payload = UserSerializer(user).data
         payload["active_link_expires_at"] = magic_link["expires_at"]
         payload["magic_link"] = magic_link
@@ -394,7 +426,7 @@ class CRUserToggleActiveView(APIView):
 
 
 class CRUserMagicLinkView(APIView):
-    """Superuser generates or revokes a 5-minute single-use login link for a CR account."""
+    """Superuser generates or revokes a single-use login link (1 min to 24 hrs) for a CR account."""
 
     permission_classes = [IsSuperuser]
 
@@ -408,7 +440,12 @@ class CRUserMagicLinkView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        magic_link = _create_magic_login_link(target, request.user)
+        try:
+            ttl_minutes = _parse_magic_ttl_minutes(request.data.get("expires_in_minutes"))
+        except ValueError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        magic_link = _create_magic_login_link(target, request.user, ttl_minutes=ttl_minutes)
         return Response(magic_link, status=status.HTTP_201_CREATED)
 
     def delete(self, request, pk: int):
@@ -433,3 +470,27 @@ class CRUserMagicLinkView(APIView):
                 "detail": "Active login link revoked." if revoked else "No active login link to revoke.",
             }
         )
+
+
+class CRUserDetailView(APIView):
+    """Superuser permanently deletes a CR account and its login credentials/links."""
+
+    permission_classes = [IsSuperuser]
+
+    def delete(self, request, pk: int):
+        target = User.objects.filter(pk=pk, is_superuser=False).first()
+        if not target:
+            return Response({"detail": "CR account not found."}, status=status.HTTP_404_NOT_FOUND)
+        username = target.username
+        target_id = target.id
+        section_label = f"{target.section.code}{target.subsection}" if (target.section and target.subsection) else ""
+        # All content FKs (routines, CTs, notices, activity logs) use SET_NULL; MagicLoginLink cascades.
+        target.delete()
+        log_activity(
+            user=request.user,
+            action="delete",
+            model_name="User",
+            object_id=target_id,
+            summary=f"Deleted CR account {username}" + (f" ({section_label})" if section_label else ""),
+        )
+        return Response({"detail": f"Deleted CR account {username}."})
