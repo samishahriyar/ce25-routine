@@ -1,4 +1,6 @@
+import hashlib
 import io
+import re
 import sqlite3
 import tempfile
 import zipfile
@@ -7,23 +9,28 @@ from pathlib import Path
 from django.conf import settings
 from django.core.management import call_command
 from django.db import connection, transaction
+from django.db.models import F, Sum
 from django.http import FileResponse
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics, status
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import ActivityLog, AppSettings
+from .models import ActivityLog, AppSettings, DailyTraffic, UniqueVisitor
 from .permissions import IsCR, IsSuperuser
 from .serializers import ActivityLogSerializer, AppSettingsSerializer
 from .undo import can_undo_entry, execute_undo
 from .utils import (
     bump_resource_version,
+    client_ip,
     etag_response,
     get_resource_versions_dict,
+    is_rate_limited,
     log_activity,
     now_dhaka,
+    record_rate_limit,
 )
 
 
@@ -135,6 +142,18 @@ class ActivityLogUndoView(APIView):
         return Response({"detail": message or "Action undone.", "entry": ActivityLogSerializer(entry).data})
 
 
+class ActivityLogClearView(APIView):
+    """Superuser-only endpoint to delete all ActivityLog entries."""
+
+    permission_classes = [IsSuperuser]
+
+    @extend_schema(summary="Clear all activity log entries (superuser only)")
+    def delete(self, request):
+        with transaction.atomic():
+            deleted_count, _ = ActivityLog.objects.all().delete()
+        return Response({"ok": True, "deleted": deleted_count})
+
+
 class BackupDownloadView(APIView):
     """Superuser-only portable ZIP backup containing database snapshot and media folder."""
 
@@ -199,3 +218,75 @@ class BackupDownloadView(APIView):
         response["X-Content-Type-Options"] = "nosniff"
         response["Cache-Control"] = "no-store"
         return response
+
+
+_VISITOR_ID_RE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
+
+
+class VisitTrackView(APIView):
+    """Record an anonymous student page hit and optional session start."""
+
+    permission_classes = [AllowAny]
+
+    @extend_schema(summary="Record anonymous device visit / page hit")
+    def post(self, request):
+        ip_key = f"ip:{client_ip(request)}"
+        if is_rate_limited("visit_track", ip_key, 600, 10):
+            return Response({"detail": "Too many requests."}, status=status.HTTP_429_TOO_MANY_REQUESTS)
+        record_rate_limit("visit_track", ip_key)
+
+        visitor_id = str(request.data.get("visitor_id", "")).strip()
+        if not _VISITOR_ID_RE.match(visitor_id):
+            return Response({"detail": "Invalid visitor_id."}, status=status.HTTP_400_BAD_REQUEST)
+
+        raw_is_session = request.data.get("is_session", True)
+        if isinstance(raw_is_session, bool):
+            is_session = raw_is_session
+        else:
+            is_session = str(raw_is_session).strip().lower() not in ("false", "0", "no")
+
+        device_hash = hashlib.sha256(visitor_id.encode("utf-8")).hexdigest()
+        now = timezone.now()
+        today = now_dhaka().date()
+
+        with transaction.atomic():
+            obj, created = UniqueVisitor.objects.get_or_create(
+                device_hash=device_hash,
+                defaults={"first_seen": now, "last_seen": now, "visit_count": 1},
+            )
+            if not created:
+                updates = {"last_seen": now}
+                if is_session:
+                    updates["visit_count"] = F("visit_count") + 1
+                UniqueVisitor.objects.filter(pk=obj.pk).update(**updates)
+
+            daily, daily_created = DailyTraffic.objects.get_or_create(
+                date=today,
+                defaults={"hits": 1},
+            )
+            if not daily_created:
+                DailyTraffic.objects.filter(pk=daily.pk).update(hits=F("hits") + 1)
+
+        return Response({"ok": True}, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+
+
+class VisitStatsView(APIView):
+    """Superuser-only anonymous device and page-hit statistics."""
+
+    permission_classes = [IsSuperuser]
+
+    @extend_schema(summary="Get unique device and hit statistics (superuser only)")
+    def get(self, request):
+        today = now_dhaka().date()
+        unique_devices = UniqueVisitor.objects.count()
+        total_sessions = UniqueVisitor.objects.aggregate(total=Sum("visit_count"))["total"] or 0
+        daily_hits = DailyTraffic.objects.filter(date=today).values_list("hits", flat=True).first() or 0
+        total_hits = DailyTraffic.objects.aggregate(total=Sum("hits"))["total"] or 0
+        return Response(
+            {
+                "unique_devices": unique_devices,
+                "total_sessions": total_sessions,
+                "daily_hits": daily_hits,
+                "total_hits": total_hits,
+            }
+        )

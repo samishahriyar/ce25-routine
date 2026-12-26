@@ -1,13 +1,41 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
-import { ArrowLeft, Eye, EyeOff, KeyRound, LogOut, AlertTriangle } from 'lucide-vue-next'
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Eye,
+  EyeOff,
+  KeyRound,
+  LogOut,
+  Menu,
+  Moon,
+  Sun,
+  X,
+} from 'lucide-vue-next'
 import { apiFetch } from '@/api/client'
 import type { SectionCode, UserInfo } from '@/types'
-import { appState, loadAuthMe, showToast } from '@/stores/app'
+import { appState, loadAuthMe, showToast, toggleTheme } from '@/stores/app'
 import { crState, initCrSection, loadCrData, setCrEditingSection } from '@/stores/cr'
 
 const route = useRoute()
+const crMenuOpen = ref(false)
+
+function closeCrMenu() {
+  crMenuOpen.value = false
+}
+
+function onCrKeydown(e: KeyboardEvent) {
+  if (e.key === 'Escape' && crMenuOpen.value) closeCrMenu()
+}
+
+watch(
+  () => route.fullPath,
+  () => {
+    crMenuOpen.value = false
+  }
+)
+
 const loginUser = ref('')
 const loginPass = ref('')
 const authBusy = ref(false)
@@ -44,6 +72,8 @@ function openCredentialsOrPasswordModal() {
   }
 }
 
+const showSectionBar = computed(() => route.name === 'cr-routine' || route.name === 'cr-changes')
+
 const isEditingOtherSection = computed(() => {
   const own = appState.user?.section_code
   return Boolean(own && own !== crState.editingSection)
@@ -52,7 +82,7 @@ const isEditingOtherSection = computed(() => {
 const tabs = computed(() => {
   const items = [
     { to: '/cr/routine', label: 'Routine' },
-    { to: '/cr/changes', label: 'Changes' },
+    { to: '/cr/changes', label: 'Cancel/Reschedule' },
     { to: '/cr/cts', label: 'CTs' },
     { to: '/cr/notices', label: 'Notices' },
     { to: '/cr/courses', label: 'Courses' },
@@ -64,6 +94,48 @@ const tabs = computed(() => {
   }
   return items
 })
+
+// One-time dismissible password-change suggestion prompt (cached in localStorage per CR user)
+const showPwSuggestModal = ref(false)
+
+function pwPromptStorageKey(userId: number): string {
+  return `ce25_pw_prompt_dismissed_${userId}`
+}
+
+function isPwPromptDismissed(userId: number): boolean {
+  try {
+    return localStorage.getItem(pwPromptStorageKey(userId)) === '1'
+  } catch {
+    return false
+  }
+}
+
+function markPwPromptDismissed(userId: number | undefined) {
+  if (!userId) return
+  try {
+    localStorage.setItem(pwPromptStorageKey(userId), '1')
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function maybeSuggestPasswordChange(user: UserInfo | null) {
+  if (!user || user.is_superuser || appState.allowCredentialReset) return
+  if (!isPwPromptDismissed(user.id)) {
+    showPwSuggestModal.value = true
+  }
+}
+
+function dismissPwSuggest() {
+  markPwPromptDismissed(appState.user?.id)
+  showPwSuggestModal.value = false
+}
+
+function acceptPwSuggest() {
+  markPwPromptDismissed(appState.user?.id)
+  showPwSuggestModal.value = false
+  openCredentialsOrPasswordModal()
+}
 
 async function submitLogin() {
   authError.value = ''
@@ -81,6 +153,7 @@ async function submitLogin() {
     appState.allowCredentialReset = Boolean(res.data?.allow_credential_reset)
     loginPass.value = ''
     initCrSection()
+    maybeSuggestPasswordChange(appState.user)
     await loadCrData()
   } catch (err: any) {
     authError.value = err?.message || 'Login failed.'
@@ -94,6 +167,7 @@ async function submitLogout() {
   appState.user = null
   appState.allowCredentialReset = false
   showMagicSetupModal.value = false
+  showPwSuggestModal.value = false
   showToast('Logged out.', 'info')
 }
 
@@ -131,6 +205,7 @@ async function submitMagicCredentials() {
     })
     appState.user = res.data?.user || appState.user
     appState.allowCredentialReset = Boolean(res.data?.allow_credential_reset)
+    if (payload.new_password) markPwPromptDismissed(appState.user?.id)
     magicPw.value = ''
     magicPw2.value = ''
     showMagicSetupModal.value = false
@@ -155,6 +230,7 @@ async function submitPasswordChange() {
       body: { current_password: curPw.value, new_password: newPw.value },
     })
     appState.user = res.data?.user || appState.user
+    markPwPromptDismissed(appState.user?.id)
     curPw.value = ''
     newPw.value = ''
     newPw2.value = ''
@@ -169,44 +245,98 @@ async function submitPasswordChange() {
 }
 
 onMounted(async () => {
+  window.addEventListener('keydown', onCrKeydown)
   const user = await loadAuthMe()
   if (user) {
     initCrSection()
     if (appState.allowCredentialReset) {
       openCredentialsOrPasswordModal()
+    } else {
+      maybeSuggestPasswordChange(user)
     }
     await loadCrData()
   }
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onCrKeydown)
 })
 </script>
 
 <template>
   <section class="cr-shell">
-    <!-- Top bar -->
-    <div class="cr-topbar">
-      <div class="row-wrap">
-        <RouterLink to="/" class="sheet-btn sheet-btn-sm">
-          <ArrowLeft :size="15" /> Student View
-        </RouterLink>
-        <div>
-          <strong style="font-size: 16px">CE'25 CR Panel</strong>
-          <span v-if="appState.user" class="muted" style="margin-left: 8px; font-size: 13px">
+    <!-- Collapsible CR Top Navbar -->
+    <header class="cr-topbar" aria-label="CR Panel navigation">
+      <div class="cr-topbar-row">
+        <div class="cr-brand">
+          <strong>CE'25 CR Panel</strong>
+          <small v-if="appState.user" class="muted">
             {{ appState.user.username }}
             <template v-if="appState.user.subsection_label">({{ appState.user.subsection_label }})</template>
             <template v-else-if="appState.user.is_superuser">(Superuser)</template>
-          </span>
+          </small>
+        </div>
+
+        <div class="cr-nav-actions">
+          <button
+            type="button"
+            class="icon-btn"
+            :title="appState.isDark ? 'Switch to light mode' : 'Switch to dark mode'"
+            :aria-label="appState.isDark ? 'Switch to light mode' : 'Switch to dark mode'"
+            @click="toggleTheme"
+          >
+            <Sun v-if="appState.isDark" :size="18" />
+            <Moon v-else :size="18" />
+          </button>
+          <button
+            type="button"
+            class="icon-btn"
+            :aria-expanded="crMenuOpen"
+            aria-controls="cr-nav-drawer"
+            :aria-label="crMenuOpen ? 'Close CR menu' : 'Open CR menu'"
+            @click="crMenuOpen = !crMenuOpen"
+          >
+            <X v-if="crMenuOpen" :size="20" />
+            <Menu v-else :size="20" />
+          </button>
         </div>
       </div>
 
-      <div v-if="appState.user" class="row-wrap">
-        <button type="button" class="sheet-btn sheet-btn-sm" @click="openCredentialsOrPasswordModal">
-          <KeyRound :size="14" /> {{ appState.allowCredentialReset ? 'Set Credentials' : 'Password' }}
-        </button>
-        <button type="button" class="sheet-btn sheet-btn-sm" @click="submitLogout">
-          <LogOut :size="14" /> Log out
-        </button>
-      </div>
-    </div>
+      <!-- Collapsible CR drawer -->
+      <nav v-if="crMenuOpen" id="cr-nav-drawer" class="cr-drawer" aria-label="CR Panel menu">
+        <div class="cr-drawer-inner">
+          <RouterLink to="/" class="drawer-link" @click="closeCrMenu">
+            <ArrowLeft :size="16" />
+            <span>Student View</span>
+          </RouterLink>
+
+          <template v-if="appState.user">
+            <div class="drawer-divider" aria-hidden="true"></div>
+            <RouterLink
+              v-for="t in tabs"
+              :key="t.to"
+              :to="t.to"
+              class="drawer-link"
+              :class="{ active: route.path === t.to }"
+              @click="closeCrMenu"
+            >
+              <span>{{ t.label }}</span>
+            </RouterLink>
+            <div class="drawer-divider" aria-hidden="true"></div>
+            <button type="button" class="drawer-link" @click="closeCrMenu(); openCredentialsOrPasswordModal()">
+              <KeyRound :size="16" />
+              <span>{{ appState.allowCredentialReset ? 'Set Credentials' : 'Password' }}</span>
+            </button>
+            <button type="button" class="drawer-link drawer-danger" @click="closeCrMenu(); submitLogout()">
+              <LogOut :size="16" />
+              <span>Log out</span>
+            </button>
+          </template>
+        </div>
+      </nav>
+    </header>
+
+    <div v-if="crMenuOpen" class="cr-nav-backdrop" @click="closeCrMenu"></div>
 
     <!-- Loading auth -->
     <div v-if="!appState.authLoaded" class="empty-state">Checking session...</div>
@@ -231,7 +361,7 @@ onMounted(async () => {
 
     <!-- Authenticated CR workspace -->
     <template v-else>
-      <div class="section-bar row-wrap">
+      <div v-if="showSectionBar" class="section-bar row-wrap">
         <span class="field-label" style="margin: 0">Editing Section:</span>
         <button
           v-for="sec in (['A', 'B', 'C'] as SectionCode[])"
@@ -256,7 +386,7 @@ onMounted(async () => {
       </div>
 
       <!-- Clear cross-section warning banner per spec Section 4 -->
-      <div v-if="isEditingOtherSection" class="banner banner-warning" role="alert">
+      <div v-if="showSectionBar && isEditingOtherSection" class="banner banner-warning" role="alert">
         <span class="row-wrap">
           <AlertTriangle :size="16" />
           <strong>You are editing Section {{ crState.editingSection }}</strong>
@@ -270,18 +400,6 @@ onMounted(async () => {
           Back to Section {{ appState.user.section_code }}
         </button>
       </div>
-
-      <nav class="cr-tabs" aria-label="CR Panel sections">
-        <RouterLink
-          v-for="t in tabs"
-          :key="t.to"
-          :to="t.to"
-          class="tab-btn cr-tab"
-          :class="{ active: route.path === t.to }"
-        >
-          {{ t.label }}
-        </RouterLink>
-      </nav>
 
       <RouterView />
     </template>
@@ -344,6 +462,22 @@ onMounted(async () => {
       </form>
     </div>
 
+    <!-- One-time dismissible password suggestion modal (saved in localStorage cache) -->
+    <div v-if="showPwSuggestModal" class="modal-backdrop" role="dialog" aria-modal="true" @click.self="dismissPwSuggest">
+      <div class="modal-panel" style="max-width: 440px">
+        <div class="modal-header">
+          <h3>Change default password?</h3>
+        </div>
+        <p class="muted" style="margin: 0 0 16px; font-size: 13.5px">
+          You are encouraged to replace the default password with your own private one. You can dismiss this and change it anytime from the <strong>Password</strong> button in the top bar.
+        </p>
+        <div class="row-wrap" style="justify-content: flex-end">
+          <button type="button" class="sheet-btn" @click="dismissPwSuggest">Not now</button>
+          <button type="button" class="sheet-btn sheet-btn-primary" @click="acceptPwSuggest">Change Password</button>
+        </div>
+      </div>
+    </div>
+
     <!-- Optional Change Password modal -->
     <div v-if="showPwModal" class="modal-backdrop" role="dialog" aria-modal="true" @click.self="showPwModal = false">
       <form class="modal-panel" style="max-width: 440px" @submit.prevent="submitPasswordChange">
@@ -376,15 +510,153 @@ onMounted(async () => {
 
 <style scoped>
 .cr-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 200;
+  margin: -16px -14px 14px;
+  padding: 0 14px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+@media (min-width: 768px) {
+  .cr-topbar {
+    margin: -22px -24px 16px;
+    padding: 0 24px;
+  }
+}
+
+.cr-topbar-row {
+  min-height: 54px;
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 10px;
+}
+
+.cr-brand {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.15;
+  min-width: 0;
+}
+
+.cr-brand strong {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.cr-brand small {
+  font-size: 11.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cr-nav-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 40px;
+  min-height: 40px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.icon-btn:hover {
+  background: var(--btn-hover);
+  border-color: var(--border-strong);
+}
+
+.cr-drawer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
   background: var(--surface);
-  border: 1px solid var(--border-strong);
-  margin-bottom: 10px;
+  border-bottom: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-popover);
+  z-index: 201;
+}
+
+.cr-drawer-inner {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 10px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+@media (min-width: 768px) {
+  .cr-drawer-inner {
+    padding: 10px 24px 14px;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 6px;
+  }
+  .drawer-divider {
+    display: none;
+  }
+}
+
+.drawer-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.drawer-link:hover {
+  background: var(--btn-hover);
+  text-decoration: none;
+}
+
+.drawer-link.active {
+  background: var(--ink);
+  color: var(--ink-text);
+  font-weight: 600;
+}
+
+.drawer-danger {
+  color: var(--cancelled);
+}
+
+.drawer-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 6px 0;
+}
+
+.cr-nav-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 150;
+  background: rgba(15, 14, 13, 0.25);
 }
 
 .login-box {
@@ -395,31 +667,16 @@ onMounted(async () => {
 .tb-kicker {
   display: block;
   font-size: 10.5px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.06em;
-  color: var(--accent);
+  color: var(--text-muted);
 }
 
 .section-bar {
-  margin-bottom: 10px;
-  padding: 8px 12px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-}
-
-.cr-tabs {
-  display: flex;
-  overflow-x: auto;
-  gap: 2px;
-  border-bottom: 1px solid var(--border-strong);
   margin-bottom: 12px;
-  -webkit-overflow-scrolling: touch;
-}
-
-.cr-tab {
-  display: inline-flex;
-  align-items: center;
-  white-space: nowrap;
-  text-decoration: none;
+  padding: 0 0 10px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border);
 }
 </style>

@@ -544,3 +544,109 @@ class MagicLoginLinkTests(TestCase):
         # Created course stays intact with created_by=None
         course = Course.objects.get(code="DEL 101")
         self.assertIsNone(course.created_by)
+
+
+class VisitorAnalyticsTests(TestCase):
+    def setUp(self):
+        call_command("seed_sections")
+        self.sec_a = Section.objects.get(code="A")
+        self.cr = User.objects.create_user(
+            username="cr_a1",
+            password="StrongTempPassword123!",
+            section=self.sec_a,
+            subsection=1,
+            must_change_password=False,
+        )
+        self.superuser = User.objects.create_superuser(
+            username="stats_admin",
+            password="SuperSecretPassword123!",
+            email="stats@example.com",
+        )
+        self.client = APIClient()
+
+    def test_unique_device_tracking_and_superuser_only_stats(self):
+        from datetime import timedelta
+
+        from apps.core.models import DailyTraffic, UniqueVisitor
+        from apps.core.utils import now_dhaka
+
+        # Seed a prior day's hits to confirm daily_hits vs total_hits separation
+        yesterday = now_dhaka().date() - timedelta(days=1)
+        DailyTraffic.objects.create(date=yesterday, hits=5)
+
+        # Invalid visitor_id rejected
+        self.assertEqual(
+            self.client.post("/api/v1/analytics/visit/", {"visitor_id": "short"}, format="json").status_code,
+            400,
+        )
+
+        # Device 1: 2 sessions (one omitted is_session defaults True) + 1 in-session page hit (is_session=False)
+        dev1 = "device-uuid-11111111-aaaa-bbbb-cccc"
+        r1 = self.client.post("/api/v1/analytics/visit/", {"visitor_id": dev1}, format="json")
+        r2 = self.client.post(
+            "/api/v1/analytics/visit/", {"visitor_id": dev1, "is_session": True}, format="json"
+        )
+        r3 = self.client.post(
+            "/api/v1/analytics/visit/", {"visitor_id": dev1, "is_session": False}, format="json"
+        )
+        self.assertEqual(r1.status_code, 201)
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(r3.status_code, 200)
+        self.assertFalse(UniqueVisitor.objects.filter(device_hash=dev1).exists())
+
+        # Device 2 visits once -> 2 unique devices, 3 sessions, 4 daily hits, 9 total hits
+        dev2 = "device-uuid-22222222-dddd-eeee-ffff"
+        r4 = self.client.post(
+            "/api/v1/analytics/visit/", {"visitor_id": dev2, "is_session": True}, format="json"
+        )
+        self.assertEqual(r4.status_code, 201)
+
+        # Public & CR cannot read stats
+        self.assertIn(self.client.get("/api/v1/admin/stats/").status_code, (401, 403))
+        self.client.force_login(self.cr)
+        self.assertEqual(self.client.get("/api/v1/admin/stats/").status_code, 403)
+
+        # Superuser gets exact 4 counts
+        self.client.force_login(self.superuser)
+        stats = self.client.get("/api/v1/admin/stats/")
+        self.assertEqual(stats.status_code, 200)
+        self.assertEqual(
+            stats.data,
+            {
+                "unique_devices": 2,
+                "total_sessions": 3,
+                "daily_hits": 4,
+                "total_hits": 9,
+            },
+        )
+
+    def test_clear_activity_log_superuser_only(self):
+        from apps.core.models import ActivityLog
+
+        ActivityLog.objects.create(
+            user=self.cr,
+            action="create",
+            model_name="RoutineSlot",
+            object_id="1",
+            summary="Added test slot",
+        )
+        ActivityLog.objects.create(
+            user=self.superuser,
+            action="settings",
+            model_name="AppSettings",
+            object_id="1",
+            summary="Updated settings",
+        )
+
+        # Public & CR cannot clear activity log
+        self.assertIn(self.client.delete("/api/v1/admin/activity-log/clear/").status_code, (401, 403))
+        self.client.force_login(self.cr)
+        self.assertEqual(self.client.delete("/api/v1/admin/activity-log/clear/").status_code, 403)
+        self.assertEqual(ActivityLog.objects.count(), 2)
+
+        # Superuser can clear all entries
+        self.client.force_login(self.superuser)
+        res = self.client.delete("/api/v1/admin/activity-log/clear/")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data, {"ok": True, "deleted": 2})
+        self.assertEqual(ActivityLog.objects.count(), 0)

@@ -1,5 +1,3 @@
-import secrets
-
 from django.core.management.base import BaseCommand
 
 from apps.academics.models import Section
@@ -16,19 +14,22 @@ CR_SPECS = [
 
 
 class Command(BaseCommand):
-    help = "Create the 6 CR accounts (cr_a1..cr_c2) with random temporary passwords printed once."
+    help = "Create the 6 CR accounts (cr_a1..cr_c2) with default passwords matching their usernames."
 
     def add_arguments(self, parser):
         parser.add_argument(
             "--reset",
             action="store_true",
-            help="Reset passwords and re-enable forced password change for existing CR accounts.",
+            help="Delete all non-superuser CR accounts and recreate cr_a1..cr_c2 with default passwords.",
         )
 
     def handle(self, *args, **options):
         reset = options["reset"]
-        printed = []
+        if reset:
+            deleted_count, _ = User.objects.filter(is_superuser=False).delete()
+            self.stdout.write(f"Deleted {deleted_count} non-superuser row(s) (including cascaded login links).")
 
+        created_rows = []
         for username, section_code, subsection in CR_SPECS:
             section, _ = Section.objects.get_or_create(
                 code=section_code,
@@ -36,34 +37,27 @@ class Command(BaseCommand):
             )
             user = User.objects.filter(username=username).first()
             if user is None:
-                temp_password = secrets.token_urlsafe(12)
                 User.objects.create_user(
                     username=username,
-                    password=temp_password,
+                    password=username,
                     section=section,
                     subsection=subsection,
                     must_change_password=False,
                     is_active=True,
                 )
-                printed.append((username, section_code, subsection, temp_password, "created"))
-            elif reset:
-                temp_password = secrets.token_urlsafe(12)
-                user.set_password(temp_password)
-                user.section = section
-                user.subsection = subsection
-                user.must_change_password = False
-                user.is_active = True
-                user.save()
-                printed.append((username, section_code, subsection, temp_password, "reset"))
+                created_rows.append((username, section_code, subsection, "created"))
             else:
-                self.stdout.write(f"Skipped existing account: {username} (use --reset to rotate password).")
+                self.stdout.write(f"Skipped existing account: {username} (use --reset to recreate defaults).")
 
-        if printed:
-            self.stdout.write("\nTemporary CR credentials (SAVE NOW — shown only once):")
-            self.stdout.write("-" * 68)
-            for username, sec, sub, pw, action in printed:
-                self.stdout.write(f"{username:<8} | Section {sec}{sub} | {action:<7} | password: {pw}")
-            self.stdout.write("-" * 68)
+        if created_rows:
+            self.stdout.write("\nDefault CR accounts ready:")
+            self.stdout.write("-" * 52)
+            for username, sec, sub, action in created_rows:
+                self.stdout.write(f"{username:<8} | Section {sec}{sub} | {action:<7} | password: {username}")
+            self.stdout.write("-" * 52)
             self.stdout.write(
-                self.style.SUCCESS("CRs can log in directly and change their password anytime inside the CR panel.")
+                self.style.SUCCESS(
+                    "CRs can log in directly (with a one-time dismissible prompt to change password) "
+                    "or use a superuser-generated temporary login link."
+                )
             )

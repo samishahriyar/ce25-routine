@@ -10,7 +10,7 @@ import {
   showToast,
   startTour,
 } from '@/stores/app'
-import { disableNotifications, enableNotifications, getIosInstallHint } from '@/utils/push'
+import { disableNotifications, enableNotifications, getIosInstallHint, testNotificationAlert } from '@/utils/push'
 import { formatDhakaDateTime } from '@/utils/time'
 
 const section = ref<SectionCode>(appState.savedSection)
@@ -46,6 +46,17 @@ async function onDisablePush() {
     const res = await disableNotifications()
     pushMsg.value = res.message
     showToast(res.message, res.ok ? 'info' : 'warning')
+  } finally {
+    pushBusy.value = false
+  }
+}
+
+async function onTestAlert() {
+  pushBusy.value = true
+  pushMsg.value = ''
+  try {
+    const res = await testNotificationAlert()
+    pushMsg.value = res.message
   } finally {
     pushBusy.value = false
   }
@@ -163,6 +174,15 @@ async function onDisablePush() {
         >
           <BellOff :size="16" /> {{ pushBusy ? 'Disabling...' : 'Disable notifications' }}
         </button>
+        <button
+          v-if="appState.pushEnabled"
+          type="button"
+          class="sheet-btn"
+          :disabled="pushBusy"
+          @click="onTestAlert"
+        >
+          <Bell :size="16" /> Test popup & sound
+        </button>
       </div>
     </div>
 
@@ -218,7 +238,13 @@ async function onDisablePush() {
 
 .choice-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.choice-grid > .sheet-btn {
+  min-width: 0;
+  padding: 0 6px;
+  font-size: 13px;
 }
 </style>

@@ -158,7 +158,8 @@ export function computeBlockTemporalStatus(
   clock: DhakaClock,
   nextBlockId: string | null
 ): { isPast: boolean; isNow: boolean; isNext: boolean; displayState: DisplayBlockState } {
-  if (!block.date) {
+  if (!block.date || !block.course_id) {
+    // Ordinary labels (e.g., "Reserved for CT") are not active classes and never get Now/Next/Finished badges.
     return { isPast: false, isNow: false, isNext: false, displayState: block.state as BlockState }
   }
   const endMin = timeToMinutes(block.end_time || '16:50')

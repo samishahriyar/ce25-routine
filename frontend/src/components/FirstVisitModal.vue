@@ -77,21 +77,21 @@ function confirm() {
 
 <style scoped>
 .title-block-mini {
-  border: 1px solid var(--border-strong);
-  padding: 10px 12px;
-  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
 }
 
 .tb-top {
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 600;
   letter-spacing: 0.06em;
-  color: var(--accent);
+  color: var(--text-muted);
 }
 
 .title-block-mini h2 {
-  margin: 2px 0 0;
-  font-size: 19px;
+  margin: 3px 0 0;
+  font-size: 22px;
+  letter-spacing: -0.025em;
 }
 
 .choice-row {

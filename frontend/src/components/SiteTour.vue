@@ -33,24 +33,24 @@ const STEPS: TourStep[] = [
     body: 'Blocks automatically update to Now, Next, and Finished using Asia/Dhaka time with no page reload. Added classes show green and Cancelled classes stay visible in red.',
   },
   {
-    selectors: ['[data-tour="nav-cts"]'],
-    title: 'CT Tracker & Live Countdowns',
-    body: 'Check upcoming and past Class Tests for your section (or all sections). Starting 24 hours before a scheduled CT, a live hours:minutes:seconds countdown appears.',
+    selectors: ['[data-tour="nav-menu"]'],
+    title: 'Navigation Menu',
+    body: 'Tap the menu button (☰) in the top right to jump between Routine, CTs, Notices, Settings, this tour, and the CR Panel.',
   },
   {
-    selectors: ['[data-tour="nav-notices"]'],
-    title: 'Notice Board',
-    body: 'Pinned notices appear first with unread badges and PDF/image attachments. Each notice has its own shareable link (like /notices/12).',
+    selectors: ['[data-tour="nav-menu"]'],
+    title: 'CTs & Notice Board',
+    body: 'Inside the menu, open CTs for upcoming tests with live 24-hour countdowns, and Notices for pinned updates with PDF/image attachments and unread badges.',
   },
   {
-    selectors: ['[data-tour="nav-settings"]'],
+    selectors: ['[data-tour="nav-menu"]'],
     title: 'Settings, Theme & Alerts',
-    body: 'Change your saved section or subsection, switch between System/Light/Dark themes, enable section-only push notifications, or replay this tour anytime.',
+    body: 'Switch light/dark mode anytime from the sun/moon button next to the menu. Open Settings inside the menu to change your section, subsection, or push notifications.',
   },
   {
-    selectors: ['[data-tour="nav-cr"]', '[data-tour="nav-settings"]'],
+    selectors: ['[data-tour="nav-menu"]'],
     title: 'CR Panel',
-    body: 'Class Representatives can log in from the CR Panel button (in the header on laptops, or inside Settings on phones) to edit routines, changes, CTs, notices, and courses.',
+    body: 'Class Representatives can open the CR Panel from the menu to edit routines, changes, CTs, notices, and courses.',
   },
 ]
 

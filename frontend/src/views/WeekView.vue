@@ -42,7 +42,7 @@ const nextBlockId = computed<string | null>(() => {
   for (const day of wk.days) {
     if (day.date < clk.dateStr) continue
     const candidates = day.blocks
-      .filter((b) => b.state !== 'cancelled' && isBlockVisibleForSubsection(b, viewingSubsection.value))
+      .filter((b) => Boolean(b.course_id) && b.state !== 'cancelled' && isBlockVisibleForSubsection(b, viewingSubsection.value))
       .sort((a, b) => timeToMinutes(a.start_time) - timeToMinutes(b.start_time))
     for (const b of candidates) {
       const startMin = timeToMinutes(b.start_time)
@@ -57,85 +57,72 @@ const nextBlockId = computed<string | null>(() => {
 
 <template>
   <section class="routine-page">
-    <!-- Compact engineering drawing title block: batch, section, week dates, inline switcher -->
-    <div class="title-block">
+    <!-- Minimal borderless editorial toolbar (single DOM, responsive CSS grid) -->
+    <header class="rt-toolbar">
       <div class="tb-info">
         <div class="tb-heading-row">
-          <span class="tb-kicker">BUET CE'25</span>
-          <span class="tb-sub-chip">
-            <template v-if="viewingSubsection !== 'both'">{{ appState.viewingSection }}{{ viewingSubsection }}</template>
-            <template v-else>All</template>
-          </span>
+          <h1 class="tb-title">Section {{ appState.viewingSection }}</h1>
+          <span v-if="viewingSubsection !== 'both'" class="tb-sub-chip">{{ appState.viewingSection }}{{ viewingSubsection }}</span>
         </div>
-        <h1 class="tb-title">Section {{ appState.viewingSection }} Routine</h1>
         <div class="tb-week">{{ weekLabel }}</div>
       </div>
 
-      <!-- Desktop middle cell: explicit week block -->
-      <div class="tb-week-desktop">
-        <span class="tb-kicker">WEEK (SAT–WED)</span>
-        <strong>{{ weekLabel }}</strong>
+      <div class="seg-group quick-switcher" data-tour="section-switcher" role="group" aria-label="Switch section preview">
+        <button
+          v-for="sec in (['A', 'B', 'C'] as SectionCode[])"
+          :key="sec"
+          type="button"
+          class="seg-btn"
+          :class="{ active: appState.viewingSection === sec }"
+          :aria-pressed="appState.viewingSection === sec"
+          @click="switchViewingSection(sec)"
+        >
+          {{ sec }}
+        </button>
       </div>
 
-      <!-- Quick section switcher (does not alter saved choice) -->
-      <div class="tb-switcher quick-switcher" data-tour="section-switcher" role="group" aria-label="Switch section preview">
-        <span class="tb-kicker tb-sw-label">SECTION</span>
-        <div class="seg-group">
+      <span class="tb-sep desktop-inline" aria-hidden="true"></span>
+
+      <div class="tb-controls">
+        <div class="week-tabs" data-tour="week-tabs" role="tablist" aria-label="Routine view">
           <button
-            v-for="sec in (['A', 'B', 'C'] as SectionCode[])"
-            :key="sec"
             type="button"
-            class="seg-btn"
-            :class="{ active: appState.viewingSection === sec }"
-            :aria-pressed="appState.viewingSection === sec"
-            @click="switchViewingSection(sec)"
+            role="tab"
+            :aria-selected="activeWeek === 'this'"
+            class="w-tab"
+            :class="{ active: activeWeek === 'this' }"
+            @click="activeWeek = 'this'"
           >
-            {{ sec }}
+            This week
           </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="activeWeek === 'next'"
+            class="w-tab"
+            :class="{ active: activeWeek === 'next' }"
+            @click="activeWeek = 'next'"
+          >
+            Next week
+          </button>
+          <RouterLink to="/regular" class="w-tab">
+            Regular
+          </RouterLink>
         </div>
-      </div>
-    </div>
 
-    <!-- Single-row controls: This week / Next week / Regular + mobile Day/Grid toggle -->
-    <div class="controls-bar">
-      <div class="week-tabs" data-tour="week-tabs" role="tablist" aria-label="Routine view">
         <button
           type="button"
-          role="tab"
-          :aria-selected="activeWeek === 'this'"
-          class="w-tab"
-          :class="{ active: activeWeek === 'this' }"
-          @click="activeWeek = 'this'"
+          class="mode-btn phone-only"
+          data-tour="mode-toggle"
+          :aria-label="phoneViewMode === 'timeline' ? 'Switch to full week grid' : 'Switch to day view'"
+          @click="phoneViewMode = phoneViewMode === 'timeline' ? 'grid' : 'timeline'"
         >
-          This week
+          <LayoutGrid v-if="phoneViewMode === 'timeline'" :size="15" />
+          <List v-else :size="15" />
+          <span>{{ phoneViewMode === 'timeline' ? 'Grid' : 'Day' }}</span>
         </button>
-        <button
-          type="button"
-          role="tab"
-          :aria-selected="activeWeek === 'next'"
-          class="w-tab"
-          :class="{ active: activeWeek === 'next' }"
-          @click="activeWeek = 'next'"
-        >
-          Next week
-        </button>
-        <RouterLink to="/regular" class="w-tab">
-          Regular
-        </RouterLink>
       </div>
-
-      <button
-        type="button"
-        class="mode-btn phone-only"
-        data-tour="mode-toggle"
-        :aria-label="phoneViewMode === 'timeline' ? 'Switch to full week grid' : 'Switch to day view'"
-        @click="phoneViewMode = phoneViewMode === 'timeline' ? 'grid' : 'timeline'"
-      >
-        <LayoutGrid v-if="phoneViewMode === 'timeline'" :size="15" />
-        <List v-else :size="15" />
-        <span>{{ phoneViewMode === 'timeline' ? 'Grid' : 'Day' }}</span>
-      </button>
-    </div>
+    </header>
 
     <div v-if="appState.viewingSection !== appState.savedSection" class="banner banner-accent">
       <span>Previewing Section {{ appState.viewingSection }}. Your saved section is still {{ appState.savedSection }}.</span>
@@ -212,162 +199,149 @@ const nextBlockId = computed<string | null>(() => {
 </template>
 
 <style scoped>
-.title-block {
-  display: flex;
+.rt-toolbar {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas:
+    'info sec'
+    'ctrl ctrl';
   align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  background: var(--surface);
-  padding: 8px 10px;
-  margin-bottom: 8px;
-  box-shadow: var(--shadow-card);
+  gap: 10px 10px;
+  margin-bottom: 14px;
 }
 
 .tb-info {
+  grid-area: info;
   min-width: 0;
-  flex: 1;
+}
+
+.quick-switcher {
+  grid-area: sec;
+}
+
+.tb-sep {
+  grid-area: sep;
+  width: 1px;
+  height: 18px;
+  background: var(--border-strong);
+  margin: 0 2px;
+}
+
+.tb-controls {
+  grid-area: ctrl;
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
 }
 
 .tb-heading-row {
   display: flex;
   align-items: center;
-  gap: 6px;
-}
-
-.tb-kicker {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--accent);
-}
-
-.tb-sub-chip {
-  font-size: 10px;
-  font-weight: 700;
-  padding: 0 5px;
-  line-height: 1.45;
-  border: 1px solid var(--border-strong);
-  background: var(--surface-subtle);
-  border-radius: 2px;
-  color: var(--text);
+  gap: 8px;
 }
 
 .tb-title {
-  margin: 1px 0 0;
-  font-size: 17px;
-  line-height: 1.2;
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.tb-sub-chip {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  color: var(--text-muted);
 }
 
 .tb-week {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--text-muted);
-  margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.tb-week-desktop {
-  display: none;
-}
-
-.tb-switcher {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 3px;
-  flex-shrink: 0;
-}
-
-.tb-sw-label {
-  display: none;
+  margin-top: 3px;
 }
 
 .seg-group {
-  display: inline-grid;
-  grid-template-columns: repeat(3, 1fr);
+  display: inline-flex;
   gap: 2px;
   padding: 2px;
-  border: 1px solid var(--btn-border);
-  border-radius: var(--radius);
-  background: var(--control-track);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  flex-shrink: 0;
 }
 
 .seg-btn {
   min-width: 38px;
-  min-height: 40px;
+  min-height: 38px;
   padding: 0 10px;
   border: 0;
-  border-radius: 2px;
+  border-radius: 5px;
   background: transparent;
   color: var(--text-muted);
-  font-weight: 700;
+  font-weight: 600;
   font-size: 13px;
   cursor: pointer;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .seg-btn:hover:not(.active) {
-  background: var(--btn-bg);
+  background: var(--btn-hover);
   color: var(--text);
 }
 
 .seg-btn.active {
-  background: var(--accent);
-  color: var(--accent-text);
-  box-shadow: var(--shadow-card);
-}
-
-.controls-bar {
-  display: flex;
-  align-items: stretch;
-  gap: 6px;
-  margin-bottom: 10px;
+  background: var(--ink);
+  color: var(--ink-text);
 }
 
 .week-tabs {
-  flex: 1;
+  flex: 1 1 0%;
   min-width: 0;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 2px;
   padding: 2px;
-  border: 1px solid var(--btn-border);
-  border-radius: var(--radius);
-  background: var(--control-track);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  overflow: hidden;
 }
 
 .w-tab {
-  min-height: 40px;
-  padding: 0 4px;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 6px;
   border: 0;
-  border-radius: 2px;
+  border-radius: 5px;
   background: transparent;
   color: var(--text-muted);
-  font-size: 12.5px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 500;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   text-decoration: none;
   white-space: nowrap;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .w-tab:hover:not(.active) {
-  background: var(--btn-bg);
+  background: var(--btn-hover);
   color: var(--text);
   text-decoration: none;
 }
 
 .w-tab.active {
-  background: var(--surface);
-  color: var(--accent);
-  font-weight: 700;
-  box-shadow: var(--shadow-card);
+  background: var(--ink);
+  color: var(--ink-text);
+  font-weight: 600;
 }
 
 .mode-btn {
@@ -376,25 +350,20 @@ const nextBlockId = computed<string | null>(() => {
   justify-content: center;
   gap: 5px;
   min-height: 44px;
-  min-width: 66px;
+  min-width: 64px;
   padding: 0 10px;
-  border: 1px solid var(--btn-border);
-  border-radius: var(--radius);
-  background: var(--btn-bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: transparent;
   color: var(--text);
   font-size: 12.5px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
   flex-shrink: 0;
-  box-shadow: var(--shadow-btn);
 }
 
 .mode-btn:hover {
   background: var(--btn-hover);
-}
-
-.mode-btn:active {
-  transform: translateY(1px);
 }
 
 .phone-only {
@@ -405,7 +374,8 @@ div.phone-only {
   display: block;
 }
 
-.desktop-only {
+.desktop-only,
+.desktop-flex {
   display: none;
 }
 
@@ -418,46 +388,40 @@ div.phone-only {
 }
 
 @media (min-width: 768px) {
-  .title-block {
-    display: grid;
-    grid-template-columns: 2fr 1.2fr auto;
-    padding: 0;
-    margin-bottom: 10px;
+  .rt-toolbar {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 18px;
   }
   .tb-info {
-    padding: 9px 14px;
-    border-right: 1px solid var(--border);
+    margin-right: auto;
   }
   .tb-title {
-    font-size: 20px;
+    font-size: 28px;
   }
-  .tb-week {
-    display: none;
+  .tb-controls {
+    align-items: center;
+    flex-wrap: nowrap;
   }
-  .tb-week-desktop {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    padding: 9px 14px;
-    border-right: 1px solid var(--border);
+  .seg-group,
+  .week-tabs {
+    border: 0;
+    padding: 0;
   }
-  .tb-switcher {
-    padding: 8px 14px;
-    align-items: flex-start;
-  }
-  .tb-sw-label {
-    display: block;
-  }
-  .seg-btn {
-    min-height: 34px;
-    min-width: 38px;
-  }
-  .controls-bar {
-    max-width: 420px;
-  }
+  .seg-btn,
   .w-tab {
-    font-size: 13.5px;
-    padding: 0 12px;
+    min-height: 32px;
+    min-width: 34px;
+    font-size: 13px;
+    padding: 0 10px;
+  }
+  .week-tabs {
+    flex: 0 0 auto;
+    display: inline-flex;
+    overflow: visible;
   }
   .phone-only,
   div.phone-only {
@@ -475,25 +439,25 @@ div.phone-only {
 }
 
 .legend {
-  margin-top: 10px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  background: var(--surface);
+  margin-top: 14px;
+  padding: 6px 0 0;
+  border: 0;
+  background: transparent;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 8px;
 }
 
 .legend-items {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
 }
 
 .legend-note {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--text-muted);
 }
 </style>

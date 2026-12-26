@@ -101,6 +101,12 @@ describe('Block visibility and temporal status', () => {
     const addedAfter = computeBlockTemporalStatus({ ...baseBlock, state: 'added' }, afterClk, null)
     expect(addedAfter.isPast).toBe(true)
     expect(addedAfter.displayState).toBe('added')
+
+    // Ordinary labels (course_id: null) never show Now / Next / Finished badges
+    const ordinaryLabel: RoutineBlock = { ...baseBlock, course_id: null, course_type: 'reserved', label: 'Reserved for CT' }
+    expect(computeBlockTemporalStatus(ordinaryLabel, nowClk, 'b1').isNow).toBe(false)
+    expect(computeBlockTemporalStatus(ordinaryLabel, beforeClk, 'b1').isNext).toBe(false)
+    expect(computeBlockTemporalStatus(ordinaryLabel, afterClk, null).isPast).toBe(false)
   })
 })
 

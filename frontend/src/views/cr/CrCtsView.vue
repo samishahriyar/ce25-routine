@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { Plus, Trash2, X, Ban } from 'lucide-vue-next'
 import { apiFetch, ApiError } from '@/api/client'
 import type { CTRecord, SectionCode } from '@/types'
@@ -10,6 +10,10 @@ import ConfirmDialog from '@/components/ConfirmDialog.vue'
 import NoticePromptModal from '@/components/NoticePromptModal.vue'
 
 const cts = ref<CTRecord[]>([])
+const filterSections = ref<SectionCode[]>(['A', 'B', 'C'])
+const filteredCts = computed(() =>
+  cts.value.filter((ct) => ct.sections.some((s) => filterSections.value.includes(s)))
+)
 const error = ref('')
 const modalOpen = ref(false)
 const editingId = ref<number | null>(null)
@@ -36,6 +40,11 @@ async function loadCts() {
   } catch (err: any) {
     error.value = err?.message || 'Could not load CTs.'
   }
+}
+
+function toggleFilterSec(s: SectionCode) {
+  if (filterSections.value.includes(s)) filterSections.value = filterSections.value.filter((x) => x !== s)
+  else filterSections.value = [...filterSections.value, s]
 }
 
 function toggleSec(s: SectionCode) {
@@ -179,6 +188,33 @@ onMounted(loadCts)
       </button>
     </div>
 
+    <div class="sheet-card filter-bar" style="margin-bottom: 12px">
+      <div class="row-wrap" style="justify-content: space-between">
+        <div class="row-wrap">
+          <span class="field-label" style="margin: 0">Filter Sections:</span>
+          <button
+            v-for="s in (['A', 'B', 'C'] as SectionCode[])"
+            :key="s"
+            type="button"
+            class="sheet-btn sheet-btn-sm"
+            :class="{ 'sheet-btn-primary': filterSections.includes(s) }"
+            :aria-pressed="filterSections.includes(s)"
+            @click="toggleFilterSec(s)"
+          >
+            {{ s }}
+          </button>
+        </div>
+        <button
+          v-if="filterSections.length < 3"
+          type="button"
+          class="sheet-btn sheet-btn-sm"
+          @click="filterSections = ['A', 'B', 'C']"
+        >
+          All
+        </button>
+      </div>
+    </div>
+
     <div v-if="error && !modalOpen" class="banner banner-error">{{ error }}</div>
 
     <div v-if="cts.length === 0" class="empty-state">
@@ -186,8 +222,19 @@ onMounted(loadCts)
       <p style="margin: 0">Tap "Add CT" to schedule a class test.</p>
     </div>
 
+    <div v-else-if="filterSections.length === 0" class="empty-state">
+      <h3>No sections selected</h3>
+      <p style="margin: 0 0 10px">Select A, B, or C above to filter CTs.</p>
+      <button type="button" class="sheet-btn sheet-btn-sm" @click="filterSections = ['A', 'B', 'C']">Show All</button>
+    </div>
+
+    <div v-else-if="filteredCts.length === 0" class="empty-state">
+      <h3>No CTs for selected section{{ filterSections.length === 1 ? '' : 's' }}</h3>
+      <p style="margin: 0">None of the scheduled CTs match Section {{ filterSections.join(', ') }}.</p>
+    </div>
+
     <div v-else class="ct-admin-list">
-      <div v-for="ct in cts" :key="ct.id" class="sheet-card row-wrap" style="justify-content: space-between">
+      <div v-for="ct in filteredCts" :key="ct.id" class="sheet-card row-wrap" style="justify-content: space-between">
         <div>
           <div class="row-wrap">
             <strong>{{ ct.course_code }}</strong>

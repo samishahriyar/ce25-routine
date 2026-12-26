@@ -253,17 +253,20 @@ async function confirmUndoChange() {
           </button>
         </div>
       </div>
-      <div v-if="weekData" class="row-wrap" style="margin-top: 10px">
-        <button
-          v-for="d in weekData.days"
-          :key="d.date"
-          type="button"
-          class="sheet-btn sheet-btn-sm"
-          :class="{ 'sheet-btn-primary': d.date === selectedDate }"
-          @click="selectedDate = d.date"
-        >
-          {{ d.short }} {{ formatShortDate(d.date) }}
-        </button>
+      <div v-if="weekData" class="suggested-days" role="group" aria-labelledby="suggested-days-label">
+        <span id="suggested-days-label" class="suggested-days-label">Suggested days (Sat–Wed of selected week)</span>
+        <div class="row-wrap">
+          <button
+            v-for="d in weekData.days"
+            :key="d.date"
+            type="button"
+            class="sheet-btn sheet-btn-sm"
+            :class="{ 'sheet-btn-primary': d.date === selectedDate }"
+            @click="selectedDate = d.date"
+          >
+            {{ d.short }} {{ formatShortDate(d.date) }}
+          </button>
+        </div>
       </div>
     </div>
 
@@ -479,6 +482,20 @@ async function confirmUndoChange() {
 </template>
 
 <style scoped>
+.suggested-days {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.suggested-days-label {
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: var(--text-muted);
+}
+
 .change-list {
   display: flex;
   flex-direction: column;

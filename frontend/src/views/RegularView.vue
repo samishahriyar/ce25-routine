@@ -34,13 +34,30 @@ function printSheet() {
 
 <template>
   <section class="regular-page">
-    <div class="title-block">
-      <div class="tb-info">
-        <span class="tb-kicker">BUET CE'25 · REGULAR</span>
-        <h1 class="tb-title">Section {{ appState.viewingSection }} Routine</h1>
+    <header class="rt-toolbar">
+      <div class="tb-top-row">
+        <div class="tb-info">
+          <h1 class="tb-title">Section {{ appState.viewingSection }}</h1>
+          <div class="tb-week">Regular Weekly Template</div>
+        </div>
+
+        <div class="seg-group phone-only" role="group" aria-label="Switch section preview">
+          <button
+            v-for="sec in (['A', 'B', 'C'] as SectionCode[])"
+            :key="`m-${sec}`"
+            type="button"
+            class="seg-btn"
+            :class="{ active: appState.viewingSection === sec }"
+            :aria-pressed="appState.viewingSection === sec"
+            @click="switchViewingSection(sec)"
+          >
+            {{ sec }}
+          </button>
+        </div>
       </div>
-      <div class="tb-actions no-print">
-        <div class="seg-group" role="group" aria-label="Switch section preview">
+
+      <div class="tb-controls no-print">
+        <div class="seg-group desktop-flex" role="group" aria-label="Switch section preview">
           <button
             v-for="sec in (['A', 'B', 'C'] as SectionCode[])"
             :key="sec"
@@ -53,21 +70,22 @@ function printSheet() {
             {{ sec }}
           </button>
         </div>
+
+        <span class="tb-sep desktop-print" aria-hidden="true"></span>
+
+        <div class="week-tabs" role="tablist" aria-label="Routine view">
+          <RouterLink to="/" class="w-tab">This / Next week</RouterLink>
+          <span class="w-tab active">Regular</span>
+        </div>
+
         <button type="button" class="sheet-btn sheet-btn-sm desktop-print" @click="printSheet">
           <Printer :size="15" /> Print A4
         </button>
+        <button type="button" class="mode-btn phone-print" aria-label="Print A4 landscape" @click="printSheet">
+          <Printer :size="15" />
+        </button>
       </div>
-    </div>
-
-    <div class="controls-bar no-print">
-      <div class="week-tabs" role="tablist" aria-label="Routine view">
-        <RouterLink to="/" class="w-tab">This / Next week</RouterLink>
-        <span class="w-tab active">Regular</span>
-      </div>
-      <button type="button" class="mode-btn phone-print" aria-label="Print A4 landscape" @click="printSheet">
-        <Printer :size="15" />
-      </button>
-    </div>
+    </header>
 
     <div v-if="!regular && appState.syncing" class="empty-state">
       <p style="margin: 0">Loading regular routine...</p>
@@ -90,123 +108,123 @@ function printSheet() {
 </template>
 
 <style scoped>
-.title-block {
+.rt-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.tb-top-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  background: var(--surface);
-  padding: 8px 10px;
-  margin-bottom: 8px;
-  box-shadow: var(--shadow-card);
 }
 
 .tb-info {
   min-width: 0;
 }
 
-.tb-kicker {
-  display: block;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  color: var(--accent);
-}
-
 .tb-title {
-  margin: 1px 0 0;
-  font-size: 17px;
-  line-height: 1.2;
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
 }
 
-.tb-actions {
+.tb-week {
+  font-size: 13px;
+  color: var(--text-muted);
+  margin-top: 3px;
+}
+
+.tb-controls {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.tb-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--border-strong);
+  margin: 0 2px;
 }
 
 .seg-group {
-  display: inline-grid;
-  grid-template-columns: repeat(3, 1fr);
+  display: inline-flex;
   gap: 2px;
   padding: 2px;
-  border: 1px solid var(--btn-border);
-  border-radius: var(--radius);
-  background: var(--control-track);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  flex-shrink: 0;
 }
 
 .seg-btn {
   min-width: 38px;
-  min-height: 40px;
+  min-height: 38px;
   padding: 0 10px;
   border: 0;
-  border-radius: 2px;
+  border-radius: 5px;
   background: transparent;
   color: var(--text-muted);
-  font-weight: 700;
+  font-weight: 600;
   font-size: 13px;
   cursor: pointer;
 }
 
 .seg-btn:hover:not(.active) {
-  background: var(--btn-bg);
+  background: var(--btn-hover);
   color: var(--text);
 }
 
 .seg-btn.active {
-  background: var(--accent);
-  color: var(--accent-text);
-  box-shadow: var(--shadow-card);
-}
-
-.controls-bar {
-  display: flex;
-  align-items: stretch;
-  gap: 6px;
-  margin-bottom: 10px;
+  background: var(--ink);
+  color: var(--ink-text);
 }
 
 .week-tabs {
-  flex: 1;
+  flex: 1 1 0%;
+  min-width: 0;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 2px;
   padding: 2px;
-  border: 1px solid var(--btn-border);
-  border-radius: var(--radius);
-  background: var(--control-track);
+  border: 1px solid var(--border);
+  border-radius: 6px;
 }
 
 .w-tab {
-  min-height: 40px;
+  min-width: 0;
+  min-height: 38px;
   padding: 0 8px;
   border: 0;
-  border-radius: 2px;
+  border-radius: 5px;
   background: transparent;
   color: var(--text-muted);
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 12.5px;
+  font-weight: 500;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   text-decoration: none;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .w-tab:hover:not(.active) {
-  background: var(--btn-bg);
+  background: var(--btn-hover);
   color: var(--text);
   text-decoration: none;
 }
 
 .w-tab.active {
-  background: var(--surface);
-  color: var(--accent);
-  font-weight: 700;
-  box-shadow: var(--shadow-card);
+  background: var(--ink);
+  color: var(--ink-text);
+  font-weight: 600;
 }
 
 .mode-btn {
@@ -215,44 +233,62 @@ function printSheet() {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--btn-border);
-  border-radius: var(--radius);
-  background: var(--btn-bg);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: transparent;
   color: var(--text);
   cursor: pointer;
-  box-shadow: var(--shadow-btn);
+  flex-shrink: 0;
 }
 
 .mode-btn:hover {
   background: var(--btn-hover);
 }
 
-.desktop-print {
+.desktop-print,
+.desktop-flex {
   display: none;
 }
 
-.phone-print {
+.phone-print,
+.phone-only {
   display: inline-flex;
 }
 
 @media (min-width: 768px) {
-  .title-block {
-    padding: 10px 14px;
-    margin-bottom: 10px;
+  .rt-toolbar {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+    margin-bottom: 18px;
   }
   .tb-title {
-    font-size: 20px;
+    font-size: 28px;
   }
-  .seg-btn {
-    min-height: 36px;
+  .tb-controls {
+    align-items: center;
   }
-  .controls-bar {
-    max-width: 320px;
+  .seg-group,
+  .week-tabs {
+    border: 0;
+    padding: 0;
   }
-  .desktop-print {
+  .seg-btn,
+  .w-tab {
+    min-height: 32px;
+    min-width: 34px;
+    font-size: 13px;
+  }
+  .week-tabs {
+    flex: 0 0 auto;
     display: inline-flex;
   }
-  .phone-print {
+  .desktop-print,
+  .desktop-flex {
+    display: inline-flex;
+  }
+  .phone-print,
+  .phone-only {
     display: none;
   }
 }

@@ -68,6 +68,7 @@ export const appState = reactive({
   savedSubsection: (readLocal(STORAGE_SUBSECTION, 'both') as SubsectionChoice) || 'both',
   viewingSection: (readLocal(STORAGE_SECTION, 'A') as SectionCode) || 'A',
   theme: (readLocal(STORAGE_THEME, 'system') as ThemeChoice) || 'system',
+  isDark: false,
 
   // Sync & offline status
   online: typeof navigator !== 'undefined' ? navigator.onLine : true,
@@ -161,8 +162,13 @@ export function applyTheme(choice: ThemeChoice) {
     (choice === 'system' &&
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-color-scheme: dark)').matches)
+  appState.isDark = dark
   document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light')
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
+}
+
+export function toggleTheme() {
+  applyTheme(appState.isDark ? 'light' : 'dark')
 }
 
 export function saveStudentPreferences(

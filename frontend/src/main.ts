@@ -6,11 +6,13 @@ import { createApp } from 'vue'
 import App from './App.vue'
 import router from './router'
 import { applyTheme, appState, initSystemListeners, startLocalClocks, syncAllForViewingSection } from './stores/app'
-import { registerServiceWorker, bindForegroundListener } from './utils/push'
+import { registerServiceWorker, bindForegroundListener, bindServiceWorkerMessages, bindAudioUnlock } from './utils/push'
 
 applyTheme(appState.theme)
 initSystemListeners()
 startLocalClocks()
+bindAudioUnlock()
+bindServiceWorkerMessages()
 
 const app = createApp(App)
 app.use(router)

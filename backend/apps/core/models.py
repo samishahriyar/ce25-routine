@@ -175,6 +175,35 @@ class ActivityLog(models.Model):
         return f"[{self.action}] {self.summary}"
 
 
+class UniqueVisitor(models.Model):
+    """Anonymous device visit tracking (stores only a SHA-256 hash of a random browser ID)."""
+
+    device_hash = models.CharField(max_length=64, unique=True, db_index=True)
+    first_seen = models.DateTimeField(auto_now_add=True)
+    last_seen = models.DateTimeField(default=timezone.now, db_index=True)
+    visit_count = models.PositiveIntegerField(default=1)
+
+    class Meta:
+        ordering = ["-last_seen"]
+
+    def __str__(self) -> str:
+        return f"Visitor {self.device_hash[:8]} ({self.visit_count} visits)"
+
+
+class DailyTraffic(models.Model):
+    """Total student page hits aggregated per Dhaka calendar day (daily and all-time totals)."""
+
+    date = models.DateField(primary_key=True)
+    hits = models.PositiveBigIntegerField(default=0)
+
+    class Meta:
+        ordering = ["-date"]
+        verbose_name_plural = "Daily Traffic"
+
+    def __str__(self) -> str:
+        return f"{self.date.isoformat()}: {self.hits} hits"
+
+
 class RateLimitEvent(models.Model):
     """Database-backed rate-limit events (no Redis required)."""
 

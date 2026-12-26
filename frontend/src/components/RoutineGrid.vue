@@ -138,12 +138,13 @@ function getBlockClasses(block: RoutineBlock) {
     'state-finished': st.isPast && block.state !== 'added' && block.state !== 'cancelled',
     'state-faded': st.isPast && (block.state === 'added' || block.state === 'cancelled'),
     'state-reserved': !block.course_id,
+    'is-lab': Boolean(block.course_id) && block.course_type === 'sessional',
     'block-editable': props.editable,
   }
 }
 
 function stateBadgeInfo(block: RoutineBlock): { text: string; icon: any; cls: string } | null {
-  if (!props.showDates || props.editable) return null
+  if (!props.showDates || props.editable || !block.course_id) return null
   const st = getBlockStatus(block)
   if (block.state === 'cancelled') return { text: 'Cancelled', icon: XCircle, cls: 'badge-cancelled' }
   if (st.isNow) return { text: 'Now', icon: Radio, cls: 'badge-accent' }
@@ -273,6 +274,7 @@ onMounted(() => {
                   <div class="b-top">
                     <span class="b-code">{{ b.display_code }}</span>
                     <span v-if="b.audience !== 'all'" class="b-sub">{{ b.audience_label }}</span>
+                    <span v-if="b.course_id && b.course_type === 'sessional'" class="b-sub">LAB</span>
                   </div>
                   <div v-if="editable && b.room" class="b-meta-mini">{{ b.room }}</div>
                   <div v-if="stateBadgeInfo(b)" class="b-state">
@@ -324,68 +326,66 @@ onMounted(() => {
 </template>
 
 <style scoped>
+/* Minimal Typographic: zero outer box, zero vertical dividers, horizontal hairlines only */
 .routine-grid {
   width: 100%;
   min-width: 820px;
-  border-collapse: separate;
-  border-spacing: 0;
+  border-collapse: collapse;
   font-family: var(--font-grid);
   table-layout: fixed;
 }
 
 .routine-grid th,
 .routine-grid td {
-  border-right: 1px solid var(--border);
+  border-right: 0;
   border-bottom: 1px solid var(--border);
   padding: 0;
-  vertical-align: top;
-}
-
-.routine-grid tr > :last-child {
-  border-right: 0;
+  vertical-align: middle;
 }
 
 .routine-grid tbody tr:last-child > th,
 .routine-grid tbody tr:last-child > td {
-  border-bottom: 0;
+  border-bottom: 1px solid var(--border);
 }
 
 .period-head {
   position: sticky;
   top: 0;
   z-index: 5;
-  background: var(--surface-subtle);
-  color: var(--text);
-  padding: 7px 4px !important;
+  background: var(--bg);
+  color: var(--text-muted);
+  padding: 8px 4px 12px !important;
   text-align: center;
-  border-bottom: 2px solid var(--border-strong) !important;
+  border-bottom: 1px solid var(--border-strong) !important;
+  font-weight: 500;
 }
 
 .period-head.is-current {
-  background: var(--accent-bg);
+  background: var(--bg);
   color: var(--accent);
 }
 
 .p-num {
   display: block;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  opacity: 0.72;
 }
 
 .p-time {
   display: block;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   white-space: nowrap;
 }
 
 .day-col {
-  width: 78px;
-  background: var(--surface-subtle);
-  padding: 8px 6px !important;
+  width: 74px;
+  background: var(--bg);
+  padding: 12px 8px 12px 0 !important;
   text-align: left;
-  border-right: 2px solid var(--border-strong) !important;
+  border-right: 0 !important;
 }
 
 .sticky-corner {
@@ -393,11 +393,13 @@ onMounted(() => {
   left: 0;
   top: 0;
   z-index: 10;
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
   text-transform: uppercase;
+  letter-spacing: 0.07em;
   vertical-align: middle !important;
-  border-bottom: 2px solid var(--border-strong) !important;
+  border-bottom: 1px solid var(--border-strong) !important;
 }
 
 .sticky-day {
@@ -409,43 +411,43 @@ onMounted(() => {
 
 .day-name {
   font-size: 14px;
-  font-weight: 700;
-  line-height: 1.15;
+  font-weight: 600;
+  line-height: 1.2;
 }
 
 .day-date {
   font-size: 11.5px;
   color: var(--text-muted);
-  font-weight: 500;
+  font-weight: 400;
   margin-top: 2px;
 }
 
 .today-row > .sticky-day {
-  background: var(--accent-bg);
+  background: var(--bg);
   color: var(--accent);
 }
 
 .grid-cell {
-  min-height: 68px;
-  height: 76px;
-  background: var(--cell-empty);
+  min-height: 76px;
+  height: 84px;
+  background: transparent;
   position: relative;
 }
 
 .holiday-row .empty-cell {
   background: var(--cancelled-bg);
-  opacity: 0.45;
+  opacity: 0.55;
 }
 
 .occupied-cell {
-  padding: 3px !important;
-  background: var(--cell-empty);
+  padding: 8px 5px !important;
+  background: transparent;
 }
 
 .sub-grid {
   display: grid;
-  gap: 3px;
-  min-height: 66px;
+  gap: 6px;
+  min-height: 60px;
 }
 
 .block-cell {
@@ -453,48 +455,56 @@ onMounted(() => {
   flex-direction: column;
   justify-content: center;
   align-items: flex-start;
-  gap: 3px;
+  gap: 4px;
   width: 100%;
-  min-height: 44px;
-  padding: 6px 7px;
+  min-height: 60px;
+  padding: 10px 12px;
   background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-left: 3px solid var(--border-strong);
-  border-radius: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
   box-shadow: var(--shadow-card);
   text-align: left;
   cursor: pointer;
   color: var(--text);
   font-family: var(--font-grid);
-  transition: background-color 0.12s ease, border-color 0.12s ease;
+  transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
 .block-cell:hover {
+  background: var(--btn-hover);
+  border-color: var(--border-strong);
+}
+
+/* Sessional / Lab blocks get a calm tinted surface */
+.block-cell.is-lab {
   background: var(--surface-subtle);
+  border-color: var(--border-strong);
 }
 
 .b-top {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   width: 100%;
 }
 
 .b-code {
-  font-size: 13.5px;
-  font-weight: 700;
-  line-height: 1.15;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
 }
 
 .b-sub {
-  font-size: 10.5px;
-  font-weight: 700;
-  padding: 1px 4px;
-  border-radius: 2px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  padding: 1px 5px;
+  border-radius: 4px;
   border: 1px solid var(--border-strong);
-  background: var(--surface-subtle);
-  color: var(--text);
+  background: transparent;
+  color: var(--text-muted);
 }
 
 .b-meta-mini {
@@ -507,26 +517,23 @@ onMounted(() => {
 }
 
 .state-now {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
-  background: var(--accent-bg);
+  border-color: var(--accent);
+  border-width: 1.5px;
+  background: var(--surface);
 }
 
 .state-next {
   border-color: var(--accent);
-  border-left: 3px solid var(--accent);
 }
 
 .state-added {
-  background: var(--added-bg);
-  border-color: var(--added);
   border-left: 3px solid var(--added);
+  background: var(--surface);
 }
 
 .state-cancelled {
-  background: var(--cancelled-bg);
-  border-color: var(--cancelled);
   border-left: 3px solid var(--cancelled);
+  background: var(--surface);
 }
 
 .state-cancelled .b-code {
@@ -535,34 +542,54 @@ onMounted(() => {
 }
 
 .state-finished {
-  background: var(--finished-bg);
+  background: transparent;
   color: var(--finished);
-  opacity: 0.68;
+  opacity: 0.45;
 }
 
 .state-faded {
-  opacity: 0.62;
+  opacity: 0.48;
 }
 
+/* Ordinary labels (e.g. Reserved for CT): quiet italic note, no noisy box */
 .state-reserved {
-  border-style: dashed;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding-left: 4px;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.state-reserved:hover {
+  background: var(--btn-hover);
+  border: 0;
+}
+
+.state-reserved .b-code {
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.state-reserved.block-editable {
+  border: 1px dashed var(--border-strong);
+  padding-left: 10px;
 }
 
 .ct-marker {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 6px;
-  font-size: 11px;
-  font-weight: 700;
-  background: var(--accent-bg);
-  border: 1px solid var(--accent);
-  color: var(--accent);
-  border-radius: 2px;
+  padding: 2px 6px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+  border-radius: 4px;
 }
 
 .ct-cancelled {
-  background: var(--cancelled-bg);
   border-color: var(--cancelled);
   color: var(--cancelled);
   text-decoration: line-through;
@@ -572,7 +599,8 @@ onMounted(() => {
   width: 100%;
   height: 100%;
   min-height: 68px;
-  border: 0;
+  border: 1px dashed transparent;
+  border-radius: 6px;
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
@@ -581,20 +609,21 @@ onMounted(() => {
 }
 
 .add-cell-btn:hover {
-  background: var(--accent-bg);
-  color: var(--accent);
+  border-color: var(--border-strong);
+  background: var(--btn-hover);
+  color: var(--text);
 }
 
 .add-sub-btn {
   position: absolute;
-  right: 2px;
-  bottom: 2px;
+  right: 4px;
+  bottom: 4px;
   min-width: 24px;
   min-height: 24px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
   background: var(--surface);
   color: var(--text-muted);
-  border-radius: 2px;
+  border-radius: 5px;
   font-size: 13px;
   line-height: 1;
   cursor: pointer;
@@ -602,7 +631,7 @@ onMounted(() => {
 }
 
 .add-sub-btn:hover {
-  color: var(--accent);
-  border-color: var(--accent);
+  color: var(--text);
+  border-color: var(--ink);
 }
 </style>

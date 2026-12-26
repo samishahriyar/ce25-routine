@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import ActivityLog, AppSettings, ResourceVersion
+from .models import ActivityLog, AppSettings, DailyTraffic, ResourceVersion, UniqueVisitor
 
 
 @admin.register(AppSettings)
@@ -26,3 +26,15 @@ class ActivityLogAdmin(admin.ModelAdmin):
     list_filter = ("action", "model_name")
     search_fields = ("summary", "object_id")
     readonly_fields = ("created_at", "user", "action", "model_name", "object_id", "summary", "before", "after")
+
+
+@admin.register(UniqueVisitor)
+class UniqueVisitorAdmin(admin.ModelAdmin):
+    list_display = ("device_hash", "visit_count", "first_seen", "last_seen")
+    readonly_fields = ("device_hash", "visit_count", "first_seen", "last_seen")
+
+
+@admin.register(DailyTraffic)
+class DailyTrafficAdmin(admin.ModelAdmin):
+    list_display = ("date", "hits")
+    readonly_fields = ("date", "hits")

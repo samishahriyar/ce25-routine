@@ -25,8 +25,17 @@ const EXPIRY_PRESETS = [
   { label: '24 hr', minutes: 1440 },
 ]
 
+interface VisitStats {
+  unique_devices: number
+  total_sessions: number
+  daily_hits: number
+  total_hits: number
+}
+
 const termStartDate = ref('')
 const crUsers = ref<UserInfo[]>([])
+const visitStats = ref<VisitStats | null>(null)
+const activityLogCount = ref<number | null>(null)
 const error = ref('')
 const nowMs = ref(Date.now())
 let timerId: number | null = null
@@ -54,15 +63,23 @@ const createBusy = ref(false)
 const deleteTarget = ref<UserInfo | null>(null)
 const deleteBusy = ref(false)
 
+// Clear Activity Log confirmation
+const clearLogConfirmOpen = ref(false)
+const clearLogBusy = ref(false)
+
 async function loadAdmin() {
   if (!appState.user?.is_superuser) return
   try {
-    const [sRes, uRes] = await Promise.all([
+    const [sRes, uRes, vRes, aRes] = await Promise.all([
       apiFetch<{ term_start_date: string | null }>('/admin/settings/'),
       apiFetch<UserInfo[]>('/admin/cr-users/'),
+      apiFetch<VisitStats>('/admin/stats/'),
+      apiFetch<{ count: number }>('/activity-log/?page_size=1'),
     ])
     termStartDate.value = sRes.data?.term_start_date || ''
     crUsers.value = uRes.data || []
+    visitStats.value = vRes.data || null
+    activityLogCount.value = typeof aRes.data?.count === 'number' ? aRes.data.count : null
   } catch (err: any) {
     error.value = err?.message || 'Could not load admin settings.'
   }
@@ -252,6 +269,26 @@ async function revokeMagicLink(u: UserInfo, closeModal = false) {
   }
 }
 
+async function confirmClearLog() {
+  if (clearLogBusy.value) return
+  clearLogBusy.value = true
+  error.value = ''
+  try {
+    const res = await apiFetch<{ ok: boolean; deleted: number }>('/admin/activity-log/clear/', {
+      method: 'DELETE',
+    })
+    clearLogConfirmOpen.value = false
+    const deleted = res.data?.deleted ?? 0
+    activityLogCount.value = 0
+    showToast(deleted === 1 ? 'Cleared 1 log entry.' : `Cleared ${deleted} log entries.`, 'success')
+  } catch (err: any) {
+    clearLogConfirmOpen.value = false
+    error.value = err?.message || 'Could not clear activity log.'
+  } finally {
+    clearLogBusy.value = false
+  }
+}
+
 async function copyLink() {
   if (!linkUrl.value) return
   try {
@@ -297,6 +334,39 @@ onUnmounted(() => {
   <div v-else>
     <div v-if="error" class="banner banner-error">{{ error }}</div>
 
+    <!-- Anonymous unique device visit stats -->
+    <div class="sheet-card" style="margin-bottom: 12px">
+      <div class="row-wrap" style="justify-content: space-between; margin-bottom: 10px">
+        <div>
+          <h2 style="margin: 0; font-size: 16px">Site Visitors</h2>
+          <p class="muted" style="margin: 2px 0 0; font-size: 12.5px">
+            Anonymous device counts (SHA-256 hashes) and aggregated student page hits stored in the main database.
+          </p>
+        </div>
+        <button type="button" class="sheet-btn sheet-btn-sm" @click="loadAdmin">
+          <RefreshCw :size="14" /> Refresh
+        </button>
+      </div>
+      <div class="stats-grid">
+        <div class="stat-tile">
+          <span class="stat-label">Unique Devices</span>
+          <strong class="stat-value">{{ visitStats ? visitStats.unique_devices : '—' }}</strong>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">Total Sessions</span>
+          <strong class="stat-value">{{ visitStats ? visitStats.total_sessions : '—' }}</strong>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">Total Daily Hits</span>
+          <strong class="stat-value">{{ visitStats ? visitStats.daily_hits : '—' }}</strong>
+        </div>
+        <div class="stat-tile">
+          <span class="stat-label">Total Hits (Since Deployment)</span>
+          <strong class="stat-value">{{ visitStats ? visitStats.total_hits : '—' }}</strong>
+        </div>
+      </div>
+    </div>
+
     <!-- Term start date -->
     <div class="sheet-card" style="margin-bottom: 12px">
       <h2 style="margin: 0 0 8px; font-size: 16px">Term Start Date</h2>
@@ -320,6 +390,29 @@ onUnmounted(() => {
         <a href="/api/v1/admin/backup/" class="sheet-btn sheet-btn-primary" download>
           <Download :size="15" /> Download backup
         </a>
+      </div>
+    </div>
+
+    <!-- Activity Log Maintenance -->
+    <div class="sheet-card" style="margin-bottom: 12px">
+      <div class="row-wrap" style="justify-content: space-between">
+        <div>
+          <h2 style="margin: 0 0 4px; font-size: 16px">Activity Log</h2>
+          <p class="muted" style="margin: 0; font-size: 13px">
+            Permanently remove all activity log entries and undo history (routines, CTs, notices, and accounts are kept).
+            <template v-if="activityLogCount !== null">
+              Currently <strong>{{ activityLogCount }}</strong> {{ activityLogCount === 1 ? 'entry' : 'entries' }}.
+            </template>
+          </p>
+        </div>
+        <button
+          type="button"
+          class="sheet-btn sheet-btn-danger"
+          :disabled="clearLogBusy || activityLogCount === 0"
+          @click="clearLogConfirmOpen = true"
+        >
+          <Trash2 :size="15" /> {{ clearLogBusy ? 'Clearing...' : 'Clear Log' }}
+        </button>
       </div>
     </div>
 
@@ -559,6 +652,17 @@ onUnmounted(() => {
       @confirm="confirmDeleteCr"
       @cancel="deleteTarget = null"
     />
+
+    <!-- Clear Activity Log confirmation dialog -->
+    <ConfirmDialog
+      v-if="clearLogConfirmOpen"
+      title="Clear Activity Log?"
+      :message="`Permanently delete ${activityLogCount ?? 'all'} activity log ${activityLogCount === 1 ? 'entry' : 'entries'}? This removes undo/restore history and cannot be undone. Existing routines, CTs, notices, and accounts will not be affected.`"
+      confirm-label="Clear Log"
+      :danger="true"
+      @confirm="confirmClearLog"
+      @cancel="clearLogConfirmOpen = false"
+    />
   </div>
 </template>
 
@@ -574,5 +678,42 @@ onUnmounted(() => {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (min-width: 640px) {
+  .stats-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+.stat-tile {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 2px;
+}
+
+.stat-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.stat-value {
+  font-size: 24px;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
 }
 </style>

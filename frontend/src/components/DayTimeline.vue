@@ -66,7 +66,7 @@ function statusOf(block: RoutineBlock) {
 }
 
 function badgeOf(block: RoutineBlock) {
-  if (!props.showDates) return null
+  if (!props.showDates || !block.course_id) return null
   const st = statusOf(block)
   if (block.state === 'cancelled') return { text: 'Cancelled', icon: XCircle, cls: 'badge-cancelled' }
   if (st.isNow) return { text: 'Now', icon: Radio, cls: 'badge-accent' }
@@ -164,6 +164,8 @@ function onTouchEnd(e: TouchEvent) {
         type="button"
         class="tl-card"
         :class="{
+          'tl-lab': Boolean(b.course_id) && b.course_type === 'sessional',
+          'tl-label': !b.course_id,
           'tl-now': statusOf(b).displayState === 'now',
           'tl-next': statusOf(b).displayState === 'next',
           'tl-added': b.state === 'added',
@@ -181,14 +183,17 @@ function onTouchEnd(e: TouchEvent) {
           <div class="tl-top">
             <strong class="tl-code">{{ b.display_code }}</strong>
             <span v-if="b.audience !== 'all'" class="badge">{{ b.audience_label }}</span>
+            <span v-if="b.course_id && b.course_type === 'sessional'" class="badge">LAB</span>
             <span v-if="badgeOf(b)" class="badge" :class="badgeOf(b)!.cls">
               <component :is="badgeOf(b)!.icon" :size="11" /> {{ badgeOf(b)!.text }}
             </span>
           </div>
           <div class="tl-meta">
-            <span class="row-wrap" style="gap: 4px">
-              <MapPin :size="12" /> {{ b.room || 'Room TBA' }}
+            <span v-if="b.course_id" class="tl-room">
+              <MapPin :size="12" class="tl-pin" />
+              <span>{{ b.room || 'Room TBA' }}</span>
             </span>
+            <span v-else>Ordinary label (not a class)</span>
             <span v-if="b.note" class="tl-note">{{ b.note }}</span>
           </div>
         </div>
@@ -208,87 +213,109 @@ function onTouchEnd(e: TouchEvent) {
 .day-tabs {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
-  gap: 3px;
-  padding: 3px;
-  background: var(--control-track);
-  border: 1px solid var(--btn-border);
-  border-radius: var(--radius);
+  gap: 4px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
   margin-bottom: 10px;
 }
 
 .day-tab {
-  min-height: 44px;
+  min-height: 46px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   background: transparent;
-  border: 1px solid transparent;
-  border-radius: 2px;
+  border: 0;
+  border-radius: 6px;
   cursor: pointer;
   color: var(--text-muted);
-  font-weight: 600;
+  font-weight: 500;
   padding: 2px;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
 .day-tab:hover:not(.active) {
-  background: var(--btn-bg);
+  background: var(--btn-hover);
   color: var(--text);
 }
 
 .day-tab.today {
-  border-color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-underline-offset: 4px;
 }
 
 .day-tab.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-text);
-  box-shadow: var(--shadow-card);
+  background: var(--ink);
+  color: var(--ink-text);
+  font-weight: 600;
 }
 
 .dt-short {
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .dt-date {
-  font-size: 11px;
-  font-weight: 500;
+  font-size: 10.5px;
+  opacity: 0.78;
 }
 
 .day-heading {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  padding-bottom: 4px;
+  padding: 2px 2px 6px;
   border-bottom: 1px solid var(--border);
-  margin-bottom: 6px;
-  font-size: 14.5px;
+  margin-bottom: 2px;
+  font-size: 14px;
 }
 
 .timeline-body {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 0;
 }
 
 .tl-card {
   width: 100%;
-  min-height: 54px;
+  min-height: 62px;
   display: grid;
-  grid-template-columns: 56px 1fr;
-  gap: 9px;
+  grid-template-columns: 54px 1fr;
+  gap: 12px;
   align-items: center;
   text-align: left;
-  padding: 8px 10px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-left-width: 3px;
-  border-radius: var(--radius);
-  box-shadow: var(--shadow-card);
+  padding: 12px 6px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
   cursor: pointer;
   color: var(--text);
+  transition: background-color 0.14s ease;
+}
+
+.tl-card:hover {
+  background: var(--btn-hover);
+}
+
+.tl-lab {
+  background: var(--surface-subtle);
+  padding-inline: 10px;
+  border-radius: 8px;
+  margin-block: 4px;
+  border-bottom-color: transparent;
+}
+
+.tl-label {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.tl-label .tl-code {
+  font-size: 13.5px;
+  font-weight: 400;
 }
 
 .tl-time {
@@ -297,30 +324,43 @@ function onTouchEnd(e: TouchEvent) {
   font-family: var(--font-grid);
   font-weight: 600;
   font-size: 13px;
-  line-height: 1.25;
-  border-right: 1px solid var(--border);
-  padding-right: 7px;
+  line-height: 1.3;
 }
 
 .tl-top {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
 }
 
 .tl-code {
   font-family: var(--font-grid);
-  font-size: 16px;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
 }
 
 .tl-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 3px;
-  font-size: 12.5px;
+  gap: 4px 10px;
+  margin-top: 2px;
+  font-size: 12px;
   color: var(--text-muted);
+}
+
+.tl-room {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 5px;
+  min-width: 0;
+  line-height: 1.35;
+}
+
+.tl-pin {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 
 .tl-note {
@@ -329,26 +369,23 @@ function onTouchEnd(e: TouchEvent) {
 }
 
 .tl-now {
-  outline: 2px solid var(--accent);
-  background: var(--accent-bg);
-  border-left-color: var(--accent);
+  border-left: 3px solid var(--accent);
+  padding-left: 10px;
 }
 
 .tl-next {
-  border-color: var(--accent);
-  border-left-color: var(--accent);
+  border-left: 3px solid var(--accent);
+  padding-left: 10px;
 }
 
 .tl-added {
-  background: var(--added-bg);
-  border-color: var(--added);
-  border-left-color: var(--added);
+  border-left: 3px solid var(--added);
+  padding-left: 10px;
 }
 
 .tl-cancelled {
-  background: var(--cancelled-bg);
-  border-color: var(--cancelled);
-  border-left-color: var(--cancelled);
+  border-left: 3px solid var(--cancelled);
+  padding-left: 10px;
 }
 
 .tl-cancelled .tl-code {
@@ -357,26 +394,25 @@ function onTouchEnd(e: TouchEvent) {
 }
 
 .tl-finished {
-  background: var(--finished-bg);
   color: var(--finished);
-  opacity: 0.7;
+  opacity: 0.45;
 }
 
 .tl-faded {
-  opacity: 0.62;
+  opacity: 0.48;
 }
 
 .ct-card {
   padding: 10px 12px;
-  background: var(--accent-bg);
-  border: 1px solid var(--accent);
-  border-left-width: 4px;
-  border-radius: var(--radius);
+  margin-block: 6px;
+  background: var(--surface-subtle);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
 }
 
 .ct-cancelled {
-  background: var(--cancelled-bg);
   border-color: var(--cancelled);
+  color: var(--cancelled);
   text-decoration: line-through;
 }
 </style>

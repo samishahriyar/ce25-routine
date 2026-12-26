@@ -43,24 +43,26 @@ try {
       const targetUrl = data.url || '/notices'
       const tag = data.tag || 'ce25-notice'
 
-      // If any app window is currently visible & focused, let the page handle it via in-app toast + refresh
       const clients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
       const hasFocused = clients.some((c) => c.focused && c.visibilityState === 'visible')
-      for (const client of clients) {
-        client.postMessage({ type: 'PUSH_RECEIVED', data })
-      }
-      if (hasFocused) {
-        return
-      }
 
+      // Always show an interactive, non-silent OS notification popup
       await self.registration.showNotification(title, {
         body,
         icon: '/icons/icon-192.png',
         badge: '/icons/icon-192.png',
         tag,
-        renotify: false,
+        renotify: true,
+        silent: false,
+        requireInteraction: true,
+        vibrate: [200, 100, 200],
         data: { url: targetUrl, notice_id: data.notice_id },
-      })
+      } as NotificationOptions)
+
+      // Notify open tabs so they refresh immediately, show toast, and play alert sound
+      for (const client of clients) {
+        client.postMessage({ type: 'PUSH_RECEIVED', data, shownBySw: true, hasFocused })
+      }
     })
   }
 } catch (err) {

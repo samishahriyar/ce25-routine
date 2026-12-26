@@ -167,8 +167,8 @@ const stateLabel = computed(() => {
   z-index: 800;
   background: var(--surface);
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius);
-  padding: 12px;
+  border-radius: 10px;
+  padding: 13px 15px;
   box-shadow: var(--shadow-popover);
   pointer-events: none;
   font-size: 13px;
@@ -178,7 +178,7 @@ const stateLabel = computed(() => {
   position: fixed;
   inset: 0;
   z-index: 950;
-  background: rgba(16, 22, 29, 0.5);
+  background: rgba(15, 14, 13, 0.46);
   display: flex;
   align-items: flex-end;
   justify-content: center;
@@ -188,9 +188,9 @@ const stateLabel = computed(() => {
   width: 100%;
   max-width: 560px;
   background: var(--surface);
-  border-top: 2px solid var(--accent);
-  border-radius: 6px 6px 0 0;
-  padding: 16px 16px calc(20px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border-strong);
+  border-radius: 14px 14px 0 0;
+  padding: 18px 20px calc(22px + env(safe-area-inset-bottom));
   box-shadow: var(--shadow-popover);
 }
 
